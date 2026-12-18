@@ -1,1 +1,2 @@
-# dev-modeloep
+# Portal V4 — integración inicial
+Ejecutar 20-portal-context.sql en Supabase antes de publicar. Subir index.html, app.js, styles.css y config.js. No subir SQL ni información corporativa al repositorio público. Prueba con cuenta DIENN y cuentas asignadas. Gemini, invitaciones, edición de dossier, cierre estratégico y gráfico pendientes. Ranking definitivo bloqueado por backend. No se ha probado contra Supabase.
