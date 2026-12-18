@@ -1,1 +1,52 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Exploration Hub</title><link rel="stylesheet" href="styles.css?v=5.0.2"></head><body><section id="login" class="login"><aside><small>WORKSPACE / ACCESS</small><h1>EXPLORATION<br>HUB</h1><p>Espacio de trabajo colaborativo.</p></aside><main><form id="form"><small>CONTROL DE ACCESO</small><h2>Bienvenido</h2><label>Correo<input id="email" type="email" required autocomplete="username"></label><label>Contraseña<input id="password" type="password" required autocomplete="current-password"></label><button id="submit">Iniciar sesión</button><p id="status" role="status"></p></form></main></section><section id="workspace" hidden><header><div><small>EXPLORATION / WORKSPACE</small><h2>Control Center</h2></div><button id="logout">Cerrar sesión</button></header><div class="layout"><nav id="nav"></nav><main id="content"></main></div></section><script type="module" src="app.js?v=5.0.2"></script></body></html>
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Exploration Hub · Empresas Polar</title>
+  <link rel="stylesheet" href="styles.css?v=6.0.0">
+</head>
+<body>
+  <section id="login" class="login">
+    <aside>
+      <small>EMPRESAS POLAR · DIENN</small>
+      <h1>EXPLORATION<br>HUB</h1>
+      <p>Plataforma de priorización tecnológica · Tech Disruption Q2.</p>
+    </aside>
+    <main>
+      <form id="form">
+        <small>CONTROL DE ACCESO</small>
+        <h2>Iniciar sesión</h2>
+        <label>Correo corporativo
+          <input id="email" type="email" required autocomplete="username">
+        </label>
+        <label>Contraseña
+          <input id="password" type="password" required autocomplete="current-password">
+        </label>
+        <button id="submit" type="submit">Entrar</button>
+        <p id="status" role="status"></p>
+      </form>
+    </main>
+  </section>
+
+  <section id="workspace" hidden>
+    <header>
+      <div>
+        <small>EXPLORATION HUB · DIENN</small>
+        <h2>Control Center</h2>
+      </div>
+      <div class="header-actions">
+        <span id="version-badge" class="badge"></span>
+        <button id="logout" class="secondary" type="button">Cerrar sesión</button>
+      </div>
+    </header>
+    <div class="layout">
+      <nav id="nav" aria-label="Módulos principales"></nav>
+      <main id="content"></main>
+    </div>
+  </section>
+
+  <dialog id="modal"></dialog>
+  <script type="module" src="app.js?v=6.0.0"></script>
+</body>
+</html>

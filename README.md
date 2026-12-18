@@ -1,1 +1,6 @@
-V5 revisión 1 — paquete de prueba. Requiere SQL 21 instalado. Base FY 25-26 fija. Autoguardado de matriz de categorías con fundamento obligatorio. Otras operaciones conservan confirmación explícita. No incluye alta de cuentas, edición directa de riesgos desde validaciones ni integración Gemini. Probar con usuario autorizado antes de sustituir producción.
+# Exploration Hub · V6 Consolidada
+Plataforma de priorización tecnológica — Empresas Polar · DIENN · Tech Disruption Q2.
+
+- Requiere migración `22-consolidacion-v6.sql` instalada en Supabase.
+- Incluye 6to módulo **Configuración del modelo** (exclusivo usuario maestro DIENN).
+- Autoguardado integral en evaluaciones, base financiera FY 25-26 fija, edición directa de amenazas desde Validaciones con terceros y gráfica interactiva con coordenadas reales.

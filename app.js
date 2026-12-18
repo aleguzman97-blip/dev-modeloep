@@ -1,46 +1,897 @@
-import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/+esm';
-import {SUPABASE_URL,SUPABASE_KEY} from './config.js';
-const client=createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false}}),$=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let w,c,t,tab='Inicio',id=null,period='',cell=null,view='home',stage=0,fieldIndex=0,catIndex=0,criterionIndex=0;const arr=x=>Array.isArray(x)?x:[], val=x=>x??'—';
-async function rpc(name,args={}){let {data,error}=await client.rpc(name,args);if(error)throw Error(error.message);if(data?.status==='forbidden'||data?.status==='conflict'||data?.status==='validation_error')throw Error(data.message||data.status);return data;}
-const opts=(a,k='id',n='name',v='')=>a.map(x=>`<option value="${esc(x[k])}" ${x[k]===v?'selected':''}>${esc(x[n])}</option>`).join('');
-const select=(name,a,k,n,v)=>`<select name="${name}" required><option value="">Seleccionar</option>${opts(a,k,n,v)}</select>`;
-const field=(n,l,v='',type='text')=>`<label>${l}<input name="${n}" type="${type}" value="${esc(v)}" required></label>`;
-const note=(n='justification',v='')=>`<label>Fundamento<textarea name="${n}" required>${esc(v)}</textarea></label>`;
-const scale=(n,max,v,min=0)=>`<div class="choices">${Array.from({length:max-min+1},(_,i)=>i+min).map(z=>`<label><input type="radio" name="${n}" value="${z}" required ${v!=null&&+v===z?'checked':''}><span>${z}</span></label>`).join('')}</div>`;
-const form=(kind,body,label='Guardar')=>`<form data-kind="${kind}" class="panel">${body}<button>${label}</button></form>`;
-const list=()=>arr(w.territories).map(x=>`<div class="line"><button class="secondary" data-open="${esc(x.territory_id)}">${esc(x.title)}</button><span>${val(x.strategic?.completed_criteria)}/4 criterios</span></div>`).join('');
-async function refresh(){[w,c,t]=await Promise.all([rpc('portal_workspace'),rpc('portal_context',{p_territory:null}),rpc('trend_workspace')]);period=arr(c.imports).find(i=>i.period==='FY 25-26')?.id||'';}
-function premises(){return `<details class="panel"><summary>Premisas de cálculo</summary><p>La afinidad aporta 10 puntos: 8 × máximo/3 + 2 × (suma − máximo)/(3 × (N−1)). N es el total de tendencias. Ejemplo: 3,3,0,0,2,0,0,0 → 8 + 2 × 5/21 = 8,4762. Los factores 8 y 2 son los máximos de intensidad y amplitud. Pendientes no equivalen a cero.</p><p>Impacto en negocio: relevancia 10%, riesgo 15%, protección 5%, generación 5%. Dirección Técnica aporta vínculos, amenazas, mitigación y supuestos; Finanzas aporta bases. Juicio experto: reglas 15%, ventaja tecnológica 25%, runway 5%, right to win 10%.</p><p>Resultados económicos preliminares: revisar solapamientos, moneda y periodo. No sumar protección y generación como dinero garantizado.</p></details>`}
-function matrix(){let ts=arr(t.territories),rs=arr(t.trends),cs=arr(t.crosses);return `<h2>Matriz de tendencias</h2><p>0: No existe relación identificable · 1: Contribuye indirectamente · 2: Responde parcialmente · 3: Responde directamente · —: Pendiente</p><div class="scroll"><table><tr><th>Tendencia</th>${ts.map(x=>`<th title="${esc(x.title)}">${esc(x.title||x.name||x.id)}</th>`).join('')}</tr>${rs.map(r=>`<tr><th>${esc(r.name)}</th>${ts.map(x=>{let a=cs.find(z=>z.trend_id===r.id&&z.territory_id===x.id);return `<td><button ${a?'':'disabled'} data-cell="${esc(r.id+'|'+x.id)}" style="background:${['#172b43','#315875','#287da3','#009dce'][a?.score??0]}">${val(a?.score)}</button></td>`}).join('')}</tr>${cell?.[0]===r.id?`<tr><td colspan="${ts.length+1}">${cross(cs.find(z=>z.trend_id===r.id&&z.territory_id===cell[1]))}</td></tr>`:''}`).join('')}</table></div>`}
-function cross(a){if(!a)return '';return `<p>${esc(a.original_analysis||'Sin análisis inicial disponible')}</p>${t.admin?form('trend',scale('score',3,a.score)+note('note',a.note)+`<label><input name="published" type="checkbox" ${a.published?'checked':''}>Publicar</label>`):''}<button data-collapse>Minimizar</button>`}
-const mechanisms=['profit_protection','variable_cost_reduction','industrial_productivity','volume_growth','gross_contribution_improvement','incremental_sales'];const mechNames=['Protección UO','Reducción costo variable','Productividad industrial','Crecimiento volumen','Mejora CB','Venta incremental'];const assumptions=[['exposed_fraction','protected_fraction'],['affected_fraction','achievable_reduction'],['avoidable_fraction','achievable_reduction'],['incremental_volume','additional_costs'],['relative_improvement'],['incremental_net_sales','incremental_margin']];
-const stages=['Descripción tecnológica','¿Dónde puede generar impacto?','¿Cómo protege y genera valor?','Potencial estratégico','Resultado automático'];
-const hidden=(n,v)=>`<input type="hidden" name="${n}" value="${esc(v)}">`;
-function rubricChoices(k,v){return `<div class="rubrics">${arr(w.rubrics).filter(z=>z.criterion_id===k.criterion_id).sort((a,b)=>a.score-b.score).map(z=>`<label><input type="radio" name="score" value="${z.score}" required ${v.score===z.score?'checked':''}><span><b>${z.score} — ${esc(z.label)}</b><br>${esc(z.definition)}</span></label>`).join('')}</div>`}
-function pager(kind,i,n){return `<div class="pager"><button type="button" data-page="${kind}|-1" ${i<=0?'disabled':''}>← Anterior</button><span>${n?i+1:0} / ${n}</span><button type="button" data-page="${kind}|1" ${i>=n-1?'disabled':''}>Siguiente →</button></div>`}
-function refs(f){let links=JSON.stringify(f.evidence_references||[]).match(/https?:[^\s"<>\\]+/g)||[];return [...new Set(links)].map(u=>`<p><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a></p>`).join('')||'<p class="muted">Sin enlaces registrados para este campo.</p>'}
-async function dossier(){let [d,x,e]=await Promise.all([rpc('portal_dossier',{p_territory_id:id}),rpc('portal_context',{p_territory:id}),rpc('portal_economic_review',{p_territory:id})]);let cats=arr(x.categories),maps=arr(x.mapping),linked=cats.filter(z=>maps.some(m=>m.category_id===z.id&&m.impact_intensity>0&&m.status==='validated'));catIndex=Math.max(0,Math.min(catIndex,linked.length-1));let current=linked[catIndex],fs=arr(d.fields),f=fs[fieldIndex],body='';
-if(stage===0){let groups=[['Alcance y ambición',['scope']],['Estado del arte y frontera científica',['state_of_art','scientific_frontier']],['Referentes competitivos',['benchmarks']],['Oportunidades y ventaja tecnológica',['white_spaces','technology_edge']],['Consideraciones técnicas',['boundaries','validation_questions']]];body=groups.map(([title,keys])=>`<section class="panel"><h2>${title}</h2>${keys.map(key=>{let f=fs.find(z=>z.field_key===key);if(!f)return '';let full=f.consolidated_content||f.original_content||'';return `<p class="reading">${esc(full)}</p>${refs(f)}<details><summary>Retar / modificar ${esc(f.definition?.title)}</summary>${form('dossier_edit',hidden('field_id',f.id)+hidden('previous',full)+`<label>Propuesta técnica<textarea name="content" required>${esc(full)}</textarea></label>`,'Guardar propuesta (no sustituye el original)')}</details>`}).join('')}</section>`).join('');}
-if(stage===1){let defs=['No se identifica aplicación relevante','Mejoras puntuales de alcance acotado','Mejoras sustanciales o nuevas aplicaciones','Transformación significativa de capacidades, productos o procesos'];body=`<h2>¿Dónde puede generar impacto?</h2><p>Selecciona un nivel por categoría. Los cambios se guardan automáticamente cuando indiques un fundamento.</p><form data-kind="category_matrix" data-territory="${esc(id)}"><div class="impact-defs">${defs.map((d,v)=>`<p><b>${['Nulo','Limitado','Relevante','Estructural'][v]}</b> — ${d}</p>`).join('')}</div><table class="impact vertical"><tr><th>Categoría</th>${['Nulo','Limitado','Relevante','Estructural'].map(n=>`<th>${n}</th>`).join('')}</tr>${cats.map(z=>`<tr><th>${esc(z.name)}</th>${[0,1,2,3].map(v=>`<td><input aria-label="${esc(z.name)} ${v}" type="radio" name="cat_${esc(z.id)}" value="${v}" ${maps.find(m=>m.category_id===z.id)?.impact_intensity===v?'checked':''}></td>`).join('')}</tr>`).join('')}</table><label>Fundamento común para los cambios<textarea name="justification" required></textarea></label><p class="autosave-status" role="status">Selecciona niveles e indica el fundamento.</p></form><details><summary>Fundamentos existentes</summary>${maps.map(m=>`<p>${esc(cats.find(z=>z.id===m.category_id)?.name)}: ${esc(m.impact_description)}</p>`).join('')}</details>`;}
-if(stage===2){body=current?`<h2>${esc(current.name)}</h2>${pager('cat',catIndex,linked.length)}<h3>Protección de valor</h3><details open><summary>Registrar amenaza</summary>${form('risk',`<input type="hidden" name="category_id" value="${esc(current.id)}">`+select('dimension_id',arr(x.dimensions),'dimension_id','title')+field('title','Amenaza')+field('description','Descripción')+field('evidence','Evidencia')+'<label>Probabilidad de materialización (1 remota · 5 muy alta)'+scale('probability',5,null,1)+'</label><label>Severidad para el negocio (1 marginal · 5 existencial)'+scale('severity',5,null,1)+'</label>'+select('horizon',['current','1-3_years','3-5_years','5-10_years'].map((z,i)=>({id:z,name:['Actual','1–3 años','3–5 años','5–10 años'][i]})))+select('confidence',['low','medium','high'].map((z,i)=>({id:z,name:['Baja','Media','Alta'][i]})))+note())}</details>${arr(e.risks).filter(r=>r.category_id===current.id).map(r=>`<h3>${esc(r.threat_title)}</h3><p>${esc(r.threat_description)} · P ${val(r.probability)} × S ${val(r.severity)}</p>${form('mitigation',`<input type="hidden" name="risk_id" value="${esc(r.id)}">`+scale('score',5,arr(x.mitigation).find(m=>m.risk_id===r.id)?.mitigation_score)+note())}`).join('')}<h3>Generación de valor</h3>${arr(e.applications).filter(z=>z.application.category_id===current.id).map(z=>`<p>${esc(z.application.application_title)}</p>`).join('')}<details open><summary>Agregar aplicación</summary>${form('application',`<input type="hidden" name="category_id" value="${esc(current.id)}">`+field('title','Aplicación')+select('mechanism_id',mechanisms.map((z,i)=>({id:z,name:mechNames[i]})))+note())}</details>`:'<p>Primero valida categorías con impacto.</p>';}
-let economics=`<h3>Cálculo económico por aplicación</h3>${arr(e.applications).filter(z=>z.application.category_id===current?.id).map(({application:a,scenarios:ss})=>`<h3>${esc(a.application_title)}</h3>${form('scenario',`<input type="hidden" name="application_id" value="${esc(a.id)}">`+select('financial_metric_id',arr(x.metrics).filter(m=>m.category_id===a.category_id&&m.months===12&&m.import_id===period).map(m=>({...m,name:(arr(x.imports).find(i=>i.id===m.import_id)?.period||'')+' '+m.currency})))+select('scenario_type',['conservative','medium','ambitious'].map(z=>({id:z,name:z})))+select('confidence',['low','medium','high'].map((z,i)=>({id:z,name:['Baja','Media','Alta'][i]})))+(assumptions[mechanisms.indexOf(a.mechanism_id)]||[]).map(k=>field('assumption_'+k,k+' (fracciones 0–1 cuando corresponda)','','number').replace('type="number"','type="number" step="any"')).join('')+note(),'Calcular escenario')}${arr(ss).map(s=>`<p>${esc(s.scenario_type)} · ${esc(s.estimated_value)} ${esc(s.currency)} ${s.selected?'· Seleccionado':''}</p>${form('select_scenario',`<input type="hidden" name="scenario" value="${esc(s.id)}">`+note(),'Seleccionar escenario')}`).join('')}`).join('')}`;
-if(stage===2&&current)body+=economics;
-if(stage===3)body=`${pager('criterion',criterionIndex,arr(w.criteria).length)}${arr(w.criteria).slice(criterionIndex,criterionIndex+1).map(k=>{let v=arr(x.evaluations).find(z=>z.criterion_id===k.criterion_id);return `<h3>${esc(k.title)} · ${k.weight}%</h3><p>${esc(k.guiding_question)}</p>${v?form('strategic',`<input type="hidden" name="evaluation" value="${esc(v.id)}"><input type="hidden" name="revision" value="${v.revision}">`+rubricChoices(k,v)+note('justification',v.professional_justification)+`<label><input type="checkbox" name="complete" ${v.status==='completed'?'checked':''}>Completar criterio</label>`):''}`}).join('')}`;
-if(stage===4){let r=period?await rpc('portal_results',{p_import:period}):{},z=arr(r.territories).find(z=>z.territory_id===id);body=`<h2>Resultado automático</h2><p>Periodo: ${esc(arr(x.imports).find(i=>i.id===period)?.period)}</p>${[['Afinidad',z?.trends?.points],['Relevancia económica',z?.relevance?.score],['Riesgo',z?.disruption?.score],['Protección',z?.economic_value?.protection?.score],['Generación',z?.economic_value?.upside?.score],['Estratégico',z?.strategic?.weighted_points],['Integral',z?.integrated?.total_points??z?.integrated?.total_score]].map(([n,v])=>`<div class="line">${n}<b>${val(v)}</b></div>`).join('')}<p>— indica pendiente.</p>${x.admin?form('consolidate',hidden('import',period)+arr(e.applications).flatMap(a=>arr(a.scenarios).filter(s=>s.selected).map(s=>`<label><input type="checkbox" name="included" value="${esc(s.id)}">${esc(a.application.application_title)} · ${esc(s.estimated_value)} ${esc(s.currency)}</label>`)).join('')+note(),'Consolidar sin duplicidades'):''}`;}
-return `<button data-back>← Fichas</button><h1>${esc(d.territory?.title)}</h1><div class="wizard"><aside>${stages.map((z,i)=>`<button data-stage="${i}" class="${stage===i?'active':'secondary'}">0${i+1} · ${z}</button>`).join('')}</aside><article>${body}</article></div><div class="sticky">${pager('stage',stage,5)}</div>${premises()}`;}
-function dashboard(){let ts=arr(w.territories),pct=z=>Number(z.strategic?.completed_criteria||0)/4*100,bar=v=>`<div class="bar"><span style="width:${v}%"></span></div>`;return `<h2>Avance estratégico general</h2>${bar(ts.length?ts.reduce((a,z)=>a+pct(z),0)/ts.length:0)}<div class="grid"><section><h3>Avance por ficha</h3>${ts.map(z=>`<button class="secondary" data-open="${esc(z.territory_id)}">${esc(z.title)}</button>${bar(pct(z))}<small>${pct(z)}%</small>`).join('')}</section><section><h3>Avance por responsable</h3>${arr(c.members).filter(m=>m.team_role==='manager').map(m=>{let a=ts.filter(z=>arr(c.assignments).some(k=>k.member_id===m.member_id&&k.territory_id===z.territory_id&&k.assignment_role==='owner'));return `<p>${esc(m.full_name||m.email)} · ${a.length} fichas</p>${a.length?bar(a.reduce((n,z)=>n+pct(z),0)/a.length):'Sin fichas'}`}).join('')||'Sin responsables visibles'}</section></div><p class="muted">Avance de criterios estratégicos, no de la ficha completa.</p>`}
-function chart(rows){return `<section class="panel"><h2>Mapa de potencial económico y disrupción</h2><svg viewBox="0 0 600 340" width="100%" role="img" aria-label="Mapa de resultados"><path d="M55 20 V290 H570" stroke="#91adc1" fill="none"/><text x="300" y="325" fill="#d2eaf5" text-anchor="middle">Potencial económico</text><text transform="translate(15 170) rotate(-90)" fill="#d2eaf5" text-anchor="middle">Capacidad de disrupción</text></svg><p>Sin burbujas hasta disponer de los tres indicadores comparables validados. No se sustituyen pendientes por cero.</p>${rows.map(z=>`<button class="secondary" data-open="${esc(z.territory_id)}">${esc(z.territory_id)} · ${esc(z.title)}</button>`).join('')}</section>`}
-let reviewArea='Compras',reviewRows=[];
-async function reviewSummary(){try{let rows=arr(await rpc('portal_third_party_reviews'));return `<section class="panel"><h2>Validaciones con terceros</h2><div class="grid">${['Legal','Compras','Mercadeo'].map(a=>{let rs=rows.filter(r=>r.area===a);return `<button class="secondary" data-review-home="${a}">${a}<br>${rs.filter(r=>r.review_status==='validated').length} / ${rs.length} validadas</button>`}).join('')}</div></section>`}catch(e){return '<p class="notice">No se pudo consultar el avance de validaciones.</p>'}}
-async function thirdParty(){reviewRows=arr(await rpc('portal_third_party_reviews'));let rows=reviewRows.filter(r=>r.area===reviewArea);return `<small>COLABORACIÓN / DIRECCIÓN TÉCNICA</small><h1>Validaciones con terceros</h1><p>Contrasta los hallazgos existentes con cada área. No es una evaluación adicional.</p><div class="tabs">${['Legal','Compras','Mercadeo'].map(a=>`<button data-area="${a}" class="${a===reviewArea?'active':'secondary'}">${a}</button>`).join('')}</div><div class="grid reviewmetrics">${[['Pendientes',rows.filter(r=>!r.review_status).length],['Validadas',rows.filter(r=>r.review_status==='validated').length],['Con observaciones',rows.filter(r=>r.review_status==='observations').length]].map(([n,v])=>`<div class="panel"><small>${n}</small><div class="metric">${v}</div></div>`).join('')}</div>${rows.map(r=>`<section class="reviewitem"><div><small>${esc(r.category_name)}</small><h3>${esc(r.threat_title)}</h3><p>${esc(r.threat_description)}</p><p class="muted">Probabilidad ${val(r.probability)}/5 · Severidad ${val(r.severity)}/5 · ${r.review_status==='validated'?'Validada':r.review_status==='observations'?'Con observaciones':'Pendiente'}</p><p class="muted">Tecnologías relacionadas por categoría: ${arr(r.territories).map(t=>esc(t.title)).join(' · ')}</p></div><button data-review="${esc(r.id)}">Revisar</button></section>`).join('')||'<p class="notice">No hay amenazas registradas para esta área en tus categorías accesibles.</p>'}<div id="revieweditor"></div>`}
-document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.reviewHome){reviewArea=b.dataset.reviewHome;tab='Validaciones con terceros';id=null;safe(render)}if(b.dataset.area){reviewArea=b.dataset.area;safe(render)}if(b.dataset.review){let r=reviewRows.find(x=>x.id===b.dataset.review);if(!r)return;$('revieweditor').innerHTML=`<section class="panel"><h2>${esc(r.threat_title)}</h2><p>Registra los acuerdos con ${esc(r.area)}. Si cambian los valores técnicos, actualiza la amenaza desde la ficha de origen.</p><form data-kind="third_review">${hidden('risk',r.id)}${hidden('expected',r.updated_at)}<label>Acuerdos y evidencia<textarea name="notes" required>${esc(r.notes||'')}</textarea></label><label><input type="radio" name="review_status" value="validated" required ${r.review_status==='validated'?'checked':''}> De acuerdo con la evaluación</label><label><input type="radio" name="review_status" value="observations" required ${r.review_status==='observations'?'checked':''}> Requiere ajustes</label><button>Confirmar revisión</button></form>${arr(r.territories).map(t=>`<button class="secondary" data-open="${esc(t.id)}">Ir a ${esc(t.title)}</button>`).join('')}</section>`;$('revieweditor').scrollIntoView({block:'nearest'})}});
-async function render(){ await matrixQueue; $('nav').innerHTML=['Inicio','Fichas','Validaciones con terceros','Resultados','Usuarios'].map(n=>`<button data-tab="${n}" class="${tab===n?'active':''}">${n}</button>`).join('');$('content').innerHTML='<p>Cargando…</p>';let h='';if(tab==='Inicio')h=`<small>CONTROL CENTER</small><h1>Exploration Hub</h1><div class="grid"><div><div class="metric">${arr(w.territories).length}</div>Territorios accesibles</div><div><div class="metric">${arr(w.territories).filter(z=>z.strategic?.status==='success').length}</div>Evaluaciones estratégicas completas</div></div><div class="flow">${['Tendencias','Descripción','Impacto','Protección y generación','Potencial estratégico','Resultado'].map((n,i)=>`<div><strong>0${i+1}</strong>${n}</div>`).join('')}</div>${dashboard()}${await reviewSummary()}${premises()}`;if(tab==='Fichas')h=id?await dossier():view==='trends'?'<button data-view="home">← Fichas</button>'+matrix():view==='list'?'<button data-view="home">← Fichas</button><h1>Fichas tecnológicas</h1>'+list():`<h1>Fichas</h1><div class="grid"><button class="entry" data-view="trends">01 · Matriz de tendencias</button><button class="entry" data-view="list">02 · Fichas tecnológicas</button></div>`;if(tab==='Resultados'){let r=period?await rpc('portal_results',{p_import:period}):{};h=`<h1>Resultados preliminares</h1><p class="notice">Base financiera: FY 25-26 ${period?'':'· No disponible'}</p><p>Resultados preliminares. — indica pendiente.</p>${chart(arr(r.territories))}<table><tr><th>Territorio</th><th>Tendencias /10</th><th>Estratégico /55</th><th>Integral</th></tr>${arr(r.territories).map(z=>`<tr><td><button data-open="${esc(z.territory_id)}">${esc(z.title)}</button></td><td>${val(z.trends?.points)}</td><td>${val(z.strategic?.weighted_points)}</td><td>${val(z.integrated?.total_score??z.integrated?.total_points)}</td></tr>`).join('')}</table>${premises()}`;}if(tab==='Validaciones con terceros')h=await thirdParty();if(tab==='Usuarios')h=`<h1>Usuarios y asignaciones</h1><table><tr><th>Usuario</th><th>Rol</th><th>Fichas</th><th>Estado</th><th></th></tr>${arr(c.members).map(m=>`<tr><td>${esc(m.full_name||m.email)}<br><small>${esc(m.email)}</small></td><td>${esc(m.team_role)}</td><td>${m.team_role==='director'?'Todas':arr(c.assignments).filter(a=>a.member_id===m.member_id).length}</td><td>${esc(m.status)}</td><td>${c.admin||c.director?`<button data-user="${esc(m.member_id)}">Editar</button>`:''}</td></tr>`).join('')}</table><div id="useredit"></div><p class="muted">Alta de cuentas y cambio de clave pendientes de integración segura.</p>`;$('content').innerHTML=h+'<p id="msg" role="status"></p>';if($('period'))$('period').onchange=()=>{period=$('period').value;safe(render)};}
-async function safe(fn){try{await fn()}catch(e){let m=$('msg')||$('content');m.textContent=e.message;}}
-document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.user){let m=arr(c.members).find(z=>z.member_id===b.dataset.user);$('useredit').innerHTML=`<section class=panel><h2>${esc(m.full_name)}</h2><p>${esc(m.email)} · ${esc(m.team_role)}</p>${m.team_role==='manager'?form('assign_many',hidden('member',m.member_id)+arr(w.territories).map(z=>`<label><input type=checkbox name=territory value="${esc(z.territory_id)}" ${arr(c.assignments).some(a=>a.member_id===m.member_id&&a.territory_id===z.territory_id&&a.assignment_role==='owner')?'checked':''}>${esc(z.title)}</label>`).join(''),'Guardar asignaciones'):'<p>Acceso según rol.</p>'}</section>`;return;}if(b.dataset.tab){tab=b.dataset.tab;id=null;view='home';safe(render)}if(b.dataset.view){view=b.dataset.view;id=null;safe(render)}if(b.dataset.stage!==undefined){stage=+b.dataset.stage;safe(render)}if(b.dataset.page){let [k,v]=b.dataset.page.split('|');v=+v;if(k==='stage')stage+=v;if(k==='field')fieldIndex+=v;if(k==='cat')catIndex+=v;if(k==='criterion')criterionIndex+=v;safe(render)}if(b.dataset.open){tab='Fichas';id=b.dataset.open;stage=fieldIndex=catIndex=criterionIndex=0;safe(render)}if(b.hasAttribute('data-back')){id=null;view='list';safe(render)}if(b.dataset.cell){cell=b.dataset.cell.split('|');safe(render)}if(b.hasAttribute('data-collapse')){cell=null;safe(render)}});
-let matrixQueue=Promise.resolve();const matrixTimers=new WeakMap();
-function queueMatrix(f){clearTimeout(matrixTimers.get(f));const p=Object.fromEntries(new FormData(f)),territory=f.dataset.territory,status=f.querySelector('.autosave-status');if(!p.justification?.trim()){status.textContent='Pendiente: indica el fundamento para guardar.';return;}status.textContent='Guardando…';matrixQueue=matrixQueue.catch(()=>{}).then(async()=>{try{const x=await rpc('portal_context',{p_territory:territory});for(const [key,v] of Object.entries(p).filter(([k])=>k.startsWith('cat_'))){const old=arr(x.mapping).find(m=>m.category_id===key.slice(4));if(old?.impact_intensity!==+v)await rpc('portal_save_technical_input',{p_territory:territory,p_kind:'category',p_data:{category_id:key.slice(4),score:+v,justification:p.justification}});}status.textContent='Guardado en Supabase.';}catch(e){status.textContent='No guardado: '+e.message;status.dataset.error='true';}});}
-document.addEventListener('change',e=>{const f=e.target.closest('form[data-kind="category_matrix"]');if(f)queueMatrix(f)});
-document.addEventListener('input',e=>{const f=e.target.closest('form[data-kind="category_matrix"]');if(f&&e.target.name==='justification'){clearTimeout(matrixTimers.get(f));matrixTimers.set(f,setTimeout(()=>queueMatrix(f),600));}});
-document.addEventListener('submit',e=>{let f=e.target;if(!f.dataset.kind)return;e.preventDefault();if(f.dataset.kind==='category_matrix'){queueMatrix(f);return;}let b=f.querySelector('button');b.disabled=true;safe(async()=>{try{let fd=new FormData(f),p=Object.fromEntries(fd),k=f.dataset.kind,r;if(k==='third_review'){r=await rpc('portal_save_third_party_review',{p_risk:p.risk,p_expected:p.expected||null,p_status:p.review_status,p_notes:p.notes});}else if(k==='dossier_edit'){r=await rpc('portal_propose_dossier_edit',{p_territory:id,p_field:p.field_id,p_previous:p.previous,p_content:p.content});}else if(k==='category_matrix'){let x=await rpc('portal_context',{p_territory:id});let changes=Object.entries(p).filter(([key,v])=>key.startsWith('cat_')&&arr(x.mapping).find(m=>m.category_id===key.slice(4))?.impact_intensity!==+v);for(let [key,v] of changes)await rpc('portal_save_technical_input',{p_territory:id,p_kind:'category',p_data:{category_id:key.slice(4),score:+v,justification:p.justification}});r={status:'success'};}else if(k==='trend'){let a=arr(t.crosses).find(z=>z.trend_id===cell[0]&&z.territory_id===cell[1]);r=await rpc('trend_save',{p_trend:a.trend_id,p_territory:a.territory_id,p_revision:a.revision,p_score:+p.score,p_note:p.note,p_publish:fd.has('published')});}else if(k==='strategic')r=await rpc('save_strategic_evaluation',{p_evaluation_id:p.evaluation,p_expected_revision:+p.revision,p_score:+p.score,p_justification:p.justification,p_complete:fd.has('complete')});else if(k==='risk')r=await rpc('portal_save_risk',{p_territory:id,p_data:{...p,probability:+p.probability,severity:+p.severity}});else if(k==='select_scenario')r=await rpc('portal_select_scenario',{p_territory:id,p_scenario:p.scenario,p_reason:p.justification});else if(k==='consolidate')r=await rpc('portal_consolidate_economics',{p_territory:id,p_import:p.import,p_included:fd.getAll('included'),p_reason:p.justification});else if(k==='assign_many'){let selected=fd.getAll('territory');for(let z of arr(w.territories)){let old=arr(c.assignments).find(a=>a.territory_id===z.territory_id&&a.assignment_role==='owner')?.member_id||null;let next=selected.includes(z.territory_id)?p.member:old===p.member?null:old;if(next!==old)await rpc('reassign_territory_owner',{p_territory_id:z.territory_id,p_new_member_id:next,p_expected_owner_id:old,p_reason:'Edición de asignaciones'});}r={status:'success'};}else if(k==='assign')r=await rpc('reassign_territory_owner',{p_territory_id:p.territory,p_new_member_id:p.member,p_expected_owner_id:p.previous||null,p_reason:p.justification});else{if(p.score!==undefined)p.score=+p.score;if(k==='scenario'){p.assumptions={};for(let key of Object.keys(p))if(key.startsWith('assumption_')){p.assumptions[key.slice(11)]=+p[key];delete p[key]}}r=await rpc('portal_save_technical_input',{p_territory:id,p_kind:k,p_data:p});}if(r?.status&& !['success','estimated','validated','draft','completed','pending','in_progress'].includes(r.status))throw Error(r.message||r.status);await refresh();await render();$('msg').textContent='Guardado.';}finally{b.disabled=false}})});
-$('form').onsubmit=async e=>{e.preventDefault();$('status').textContent='Verificando…';try{let {error}=await client.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)throw error;await refresh();$('password').value='';$('login').hidden=true;$('workspace').hidden=false;await render()}catch(e){$('status').textContent=e.message;$('login').hidden=false;$('workspace').hidden=true;await client.auth.signOut()}};$('logout').onclick=async()=>{await client.auth.signOut();location.reload()};
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/+esm';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+const client = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' }[m]));
+const arr = x => Array.isArray(x) ? x : [];
+const val = x => (x === null || x === undefined || x === '') ? '—' : x;
+
+let w = null, c = null, t = null;
+let tab = 'Inicio', id = null, period = '', view = 'home', stage = 0;
+let cell = null, catId = null, stage2Tab = 'protection', criterionIndex = 0;
+let reviewArea = 'Compras', reviewRows = [], activeReviewId = null;
+let openDossierField = null, aiOutput = {};
+let modelCfg = null, simResult = null;
+
+// Queues & Debounce for Autosave
+const queues = new Map();
+const timers = new Map();
+function enqueue(key, fn) {
+  const prev = queues.get(key) || Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  queues.set(key, next);
+  return next;
+}
+function debounceSave(key, ms, fn) {
+  clearTimeout(timers.get(key));
+  timers.set(key, setTimeout(() => enqueue(key, fn), ms));
+}
+async function flushAll() {
+  await Promise.all([...queues.values()].map(p => p.catch(() => {})));
+}
+
+async function rpc(name, args = {}) {
+  const { data, error } = await client.rpc(name, args);
+  if (error) throw Error(error.message);
+  if (data && ['forbidden', 'conflict', 'validation_error', 'missing_inputs', 'locked'].includes(data.status)) {
+    throw Error(data.message || data.status);
+  }
+  return data;
+}
+
+async function callEdge(fnName, body) {
+  const { data: { session } } = await client.auth.getSession();
+  if (!session?.access_token) throw Error('Sesión no activa.');
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/${fnName}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'apikey': SUPABASE_KEY,
+      'Authorization': `Bearer ${session.access_token}`
+    },
+    body: JSON.stringify(body)
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw Error(json.error || `Error HTTP ${res.status}`);
+  return json;
+}
+
+async function refresh() {
+  [w, c, t] = await Promise.all([
+    rpc('portal_workspace'),
+    rpc('portal_context', { p_territory: null }),
+    rpc('trend_workspace')
+  ]);
+  period = arr(c.imports).find(i => i.period === 'FY 25-26')?.id || arr(c.imports)[0]?.id || '';
+  const v = w.active_weight_version;
+  $('version-badge').textContent = v ? `Modelo v${v.version_number}` : 'Modelo V2';
+}
+
+const WEIGHT_COMPONENTS = [
+  ['trends', 'Afinidad con tendencias', 10],
+  ['economic_relevance', 'Relevancia económica', 10],
+  ['disruption_risk', 'Riesgo de disrupción', 15],
+  ['protection', 'Protección de valor', 5],
+  ['upside', 'Generación de valor', 5],
+  ['competition_rules', 'Cambiar reglas de competencia', 15],
+  ['technology_edge', 'Tecnología superior y difícil de replicar', 25],
+  ['research_runway', 'Research Runway', 5],
+  ['right_to_win', 'Right to Win', 10]
+];
+
+const PROB_LABELS = ['1 · Remota (sin señales)', '2 · Baja (aisladas)', '3 · Posible (emergentes)', '4 · Alta (consistentes)', '5 · Muy alta (materializándose)'];
+const SEV_LABELS = ['1 · Marginal', '2 · Menor', '3 · Relevante', '4 · Crítica', '5 · Existencial'];
+const HORIZONS = [['current', 'Actual'], ['1-3_years', '1–3 años'], ['3-5_years', '3–5 años'], ['5-10_years', '5–10 años']];
+const CONFIDENCES = [['low', 'Baja'], ['medium', 'Media'], ['high', 'Alta']];
+const MECHANISMS = [
+  ['profit_protection', 'Protección UO', ['exposed_fraction', 'protected_fraction']],
+  ['variable_cost_reduction', 'Reducción costo variable', ['affected_fraction', 'achievable_reduction']],
+  ['industrial_productivity', 'Productividad industrial', ['avoidable_fraction', 'achievable_reduction']],
+  ['volume_growth', 'Crecimiento volumen', ['incremental_volume', 'additional_costs']],
+  ['gross_contribution_improvement', 'Mejora CB', ['relative_improvement']],
+  ['incremental_sales', 'Venta incremental', ['incremental_net_sales', 'incremental_margin']]
+];
+const STAGES = ['Descripción tecnológica', '¿Dónde puede generar impacto?', '¿Cómo protege y genera valor?', 'Potencial estratégico', 'Resultado automático'];
+
+function premisesHtml() {
+  const v = w?.active_weight_version;
+  const ws = v?.weights || {};
+  return `<details class="panel">
+    <summary>Premisas metodológicas y versión activa (${v ? `v${v.version_number}` : 'V2'})</summary>
+    <p><strong>Afinidad con tendencias (${val(ws.trends ?? 10)} pts):</strong> 8 × máx/3 + 2 × (suma − máx)/(3 × (N−1)). Ejemplo [3,3,0,0,2,0,0,0] = 8.4762/10. Pendiente ≠ cero.</p>
+    <p><strong>Impacto en negocio:</strong> Relevancia (${val(ws.economic_relevance ?? 10)}), Riesgo (${val(ws.disruption_risk ?? 15)}), Protección (${val(ws.protection ?? 5)}), Generación (${val(ws.upside ?? 5)}). Base financiera fija: FY 25-26.</p>
+    <p><strong>Potencial estratégico:</strong> Reglas (${val(ws.competition_rules ?? 15)}), Ventaja tecnológica (${val(ws.technology_edge ?? 25)}), Runway (${val(ws.research_runway ?? 5)}), Right to Win (${val(ws.right_to_win ?? 10)}). Gate de elegibilidad: ventaja tecnológica ≥ 4 con evidencia confirmada.</p>
+  </details>`;
+}
+
+function integralPct(z) {
+  const s = Number(z.strategic?.completed_criteria || 0) / 4;
+  const cats = z.progress?.categories_total ? Number(z.progress.categories_validated || 0) / Number(z.progress.categories_total) : 0;
+  const tr = z.trends?.status === 'success' ? 1 : 0;
+  return Math.round(((s + cats + tr) / 3) * 100);
+}
+
+async function renderInicio() {
+  const ts = arr(w.territories);
+  const avgInt = ts.length ? Math.round(ts.reduce((a, z) => a + integralPct(z), 0) / ts.length) : 0;
+  const bar = p => `<div class="bar"><span style="width:${p}%"></span></div>`;
+
+  let revHtml = '';
+  try {
+    const rows = arr(await rpc('portal_third_party_reviews'));
+    revHtml = `<section class="panel">
+      <h2>Avance de validaciones con terceros</h2>
+      <div class="grid">
+        ${['Legal', 'Compras', 'Mercadeo'].map(a => {
+          const rs = rows.filter(r => r.area === a);
+          const ok = rs.filter(r => r.review_status === 'validated').length;
+          return `<button class="secondary" data-review-home="${a}"><strong>${a}</strong><br>${ok} / ${rs.length} validadas</button>`;
+        }).join('')}
+      </div>
+    </section>`;
+  } catch {
+    revHtml = '<p class="notice">No se pudo consultar el avance de validaciones con terceros.</p>';
+  }
+
+  const managers = arr(c.members).filter(m => m.team_role === 'manager');
+  const byOwner = managers.map(m => {
+    const assigned = ts.filter(z => arr(c.assignments).some(k => k.member_id === m.member_id && k.territory_id === z.territory_id && k.assignment_role === 'owner'));
+    const p = assigned.length ? Math.round(assigned.reduce((acc, z) => acc + integralPct(z), 0) / assigned.length) : 0;
+    return `<div class="prog-row">
+      <div><strong>${esc(m.full_name || m.email)}</strong><br><small>${assigned.length} fichas asignadas</small></div>
+      ${bar(p)}
+      <span class="pct">${p}%</span>
+    </div>`;
+  }).join('') || '<p class="muted">Sin responsables visibles para tu rol.</p>';
+
+  return `
+    <small>CONTROL CENTER</small>
+    <h1>Exploration Hub</h1>
+    <div class="grid">
+      <div class="box"><small>Territorios accesibles</small><div class="metric">${ts.length}</div></div>
+      <div class="box"><small>Avance integral promedio</small><div class="metric">${avgInt}%</div></div>
+      <div class="box"><small>Estratégicas completas</small><div class="metric">${ts.filter(z => z.strategic?.status === 'success').length} / ${ts.length}</div></div>
+    </div>
+    <div class="flow">
+      ${['Tendencias', 'Descripción', 'Impacto', 'Protección y valor', 'Estratégico', 'Resultado'].map((n, i) => `<div><strong>0${i + 1}</strong>${n}</div>`).join('')}
+    </div>
+    <section class="panel">
+      <div class="grid-2">
+        <div>
+          <h3>Avance integral por ficha</h3>
+          ${ts.map(z => {
+            const p = integralPct(z);
+            return `<div class="prog-row">
+              <button class="secondary" data-open="${esc(z.territory_id)}">${esc(z.title)}</button>
+              ${bar(p)}
+              <span class="pct">${p}%</span>
+            </div>`;
+          }).join('')}
+        </div>
+        <div>
+          <h3>Avance por responsable</h3>
+          ${byOwner}
+        </div>
+      </div>
+      <p class="muted">El avance integral promedia: tendencias publicadas, categorías validadas y criterios estratégicos (4/4).</p>
+    </section>
+    ${revHtml}
+    ${premisesHtml()}
+  `;
+}
+
+function renderTrendsMatrix() {
+  const ts = arr(t.territories), rs = arr(t.trends), cs = arr(t.crosses);
+  const scaleDefs = ['0 · Sin relación', '1 · Indirecta', '2 · Parcial', '3 · Directa'];
+  const unpublished = cs.filter(x => x.reviewed && !x.published && x.score !== null).length;
+
+  const detailPanel = a => {
+    if (!a) return '';
+    const trendObj = rs.find(r => r.id === a.trend_id);
+    const terrObj = ts.find(x => x.id === a.territory_id);
+    const aiKey = `trend_${a.trend_id}_${a.territory_id}`;
+    return `<div class="box">
+      <div class="line">
+        <div><strong>${esc(trendObj?.name)} × ${esc(terrObj?.title || terrObj?.name)}</strong></div>
+        <button class="secondary" type="button" data-collapse>Minimizar</button>
+      </div>
+      <p class="muted">${esc(trendObj?.explicacion || trendObj?.resumen_ejecutivo || '')}</p>
+      <p><strong>Análisis original:</strong> ${esc(a.original_analysis || 'Sin análisis inicial.')}</p>
+      ${t.admin ? `
+        <form data-autosave="trend" data-trend="${esc(a.trend_id)}" data-territory="${esc(a.territory_id)}" data-revision="${a.revision}">
+          <label>Afinidad (escala 0–3)</label>
+          <div class="choices">
+            ${scaleDefs.map((lbl, v) => `<label><input type="radio" name="score" value="${v}" ${a.score === v ? 'checked' : ''}><span>${lbl}</span></label>`).join('')}
+          </div>
+          <label>Fundamento vigente<textarea name="note" placeholder="Justifica la puntuación asignada...">${esc(a.note || '')}</textarea></label>
+          <div class="tabs">
+            <button type="button" class="ghost" data-ai="trend_prescore" data-trend="${esc(a.trend_id)}" data-territory="${esc(a.territory_id)}">Proponer con IA (Gemini)</button>
+          </div>
+          ${aiOutput[aiKey] ? `<div class="notice">${esc(aiOutput[aiKey])}</div>` : ''}
+          <p class="autosave" role="status">Autoguardado activo (sin botón Guardar).</p>
+        </form>
+      ` : `<p><strong>Vigente:</strong> ${val(a.score)} — ${esc(a.note || 'Sin nota')}</p>`}
+    </div>`;
+  };
+
+  return `
+    <div class="line">
+      <button class="secondary" data-view="home">← Fichas</button>
+      ${t.admin ? `<button id="btn-publish-trends" ${unpublished ? '' : 'disabled'}>Publicar tendencias revisadas (${unpublished})</button>` : ''}
+    </div>
+    <h2>Matriz de tendencias (8 × 10)</h2>
+    <p class="muted">0: Sin relación identificable · 1: Contribuye indirectamente · 2: Responde parcialmente · 3: Responde directamente · —: Pendiente</p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Tendencia</th>${ts.map(x => `<th title="${esc(x.title)}">${esc(x.title || x.name)}</th>`).join('')}</tr>
+        </thead>
+        <tbody>
+          ${rs.map(r => `
+            <tr>
+              <th>${esc(r.name)}</th>
+              ${ts.map(x => {
+                const a = cs.find(z => z.trend_id === r.id && z.territory_id === x.id);
+                const bg = a?.score == null ? '#10243A' : ['#172B43', '#1E4E6E', '#18759C', '#009DCE'][a.score];
+                return `<td style="text-align:center"><button ${a ? '' : 'disabled'} data-cell="${esc(r.id + '|' + x.id)}" style="background:${bg};min-width:44px">${val(a?.score)}${a?.published ? ' ✓' : ''}</button></td>`;
+              }).join('')}
+            </tr>
+            ${cell?.[0] === r.id ? `<tr><td colspan="${ts.length + 1}">${detailPanel(cs.find(z => z.trend_id === r.id && z.territory_id === cell[1]))}</td></tr>` : ''}
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function renderDossier() {
+  const [d, x, e] = await Promise.all([
+    rpc('portal_dossier', { p_territory_id: id }),
+    rpc('portal_context', { p_territory: id }),
+    rpc('portal_economic_review', { p_territory: id })
+  ]);
+  const cats = arr(x.categories), maps = arr(x.mapping);
+  const linked = cats.filter(z => maps.some(m => m.category_id === z.id && m.impact_intensity > 0 && m.status === 'validated'));
+  if (!linked.some(z => z.id === catId)) catId = linked[0]?.id || null;
+  const currentCat = linked.find(z => z.id === catId);
+  const fs = arr(d.fields);
+  let body = '';
+
+  if (stage === 0) {
+    const groups = [
+      ['Alcance y ambición', ['scope']],
+      ['Estado del arte y frontera científica', ['state_of_art', 'scientific_frontier']],
+      ['Referentes competitivos', ['benchmarks']],
+      ['Oportunidades y ventaja tecnológica', ['white_spaces', 'technology_edge']],
+      ['Consideraciones técnicas', ['boundaries', 'validation_questions']]
+    ];
+    body = groups.map(([title, keys]) => `<section class="panel">
+      <h2>${title}</h2>
+      ${keys.map(key => {
+        const f = fs.find(z => z.field_key === key);
+        if (!f) return '';
+        const currentText = f.consolidated_content || f.original_content || '';
+        const links = [...new Set(JSON.stringify(f.evidence_references || []).match(/https?:[^\s"<>\\]+/g) || [])];
+        const isEditing = openDossierField === f.id;
+        return `<div class="box">
+          <div class="line">
+            <strong>${esc(f.definition?.title || key)}</strong>
+            <button type="button" class="secondary" data-edit-field="${esc(f.id)}">${isEditing ? 'Cerrar editor' : 'Retar / editar'}</button>
+          </div>
+          <p class="reading">${esc(currentText)}</p>
+          ${links.length ? links.map(u => `<p><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a></p>`).join('') : '<p class="muted">Sin fuentes externas registradas.</p>'}
+          ${isEditing ? `
+            <form data-kind="dossier_save" class="box">
+              <input type="hidden" name="field_id" value="${esc(f.id)}">
+              <input type="hidden" name="previous" value="${esc(currentText)}">
+              <p class="muted"><strong>Original DIENN (inmutable):</strong> ${esc(f.original_content?.slice(0, 260))}…</p>
+              <label>Versión vigente propuesta<textarea name="content" required>${esc(currentText)}</textarea></label>
+              <label>Motivo del cambio<input name="reason" required placeholder="Ej. Ajuste técnico con evidencia de planta"></label>
+              <button type="submit">Actualizar versión vigente</button>
+            </form>
+          ` : ''}
+        </div>`;
+      }).join('')}
+    </section>`).join('');
+  }
+
+  if (stage === 1) {
+    const colDefs = [
+      ['Nulo', 'No se identifica aplicación relevante'],
+      ['Limitado', 'Mejoras puntuales de alcance acotado'],
+      ['Relevante', 'Mejoras sustanciales o nuevas aplicaciones'],
+      ['Estructural', 'Transformación significativa de capacidades, productos o procesos']
+    ];
+    body = `
+      <h2>¿Dónde puede generar impacto?</h2>
+      <p class="muted">Selecciona el nivel por categoría. Se guarda automáticamente al indicar el fundamento. Pendiente (sin marcar) es distinto de Nulo (0).</p>
+      <form data-autosave="category_matrix" data-territory="${esc(id)}">
+        <div class="impact-wrap">
+          <table class="impact">
+            <thead>
+              <tr>
+                <th>Categoría</th>
+                ${colDefs.map(([n, def]) => `<th>${n}<span class="col-def">${def}</span></th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${cats.map(z => {
+                const m = maps.find(k => k.category_id === z.id);
+                return `<tr>
+                  <th>${esc(z.name)}</th>
+                  ${[0, 1, 2, 3].map(v => `<td><input aria-label="${esc(z.name)} ${v}" type="radio" name="cat_${esc(z.id)}" value="${v}" ${m?.impact_intensity === v ? 'checked' : ''}></td>`).join('')}
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <label>Fundamento de los cambios<textarea name="justification" placeholder="Explica el criterio técnico para las categorías modificadas..."></textarea></label>
+        <p class="autosave" role="status">Selecciona niveles e indica el fundamento para autoguardar.</p>
+      </form>
+      <details class="panel"><summary>Fundamentos registrados (${maps.length})</summary>
+        ${maps.map(m => `<p><strong>${esc(cats.find(z => z.id === m.category_id)?.name)}:</strong> [${m.impact_intensity}] ${esc(m.impact_description)}</p>`).join('') || '<p class="muted">Sin registros aún.</p>'}
+      </details>
+    `;
+  }
+
+  if (stage === 2) {
+    if (!linked.length) {
+      body = '<p class="notice">Primero valida al menos una categoría con impacto > 0 en la Etapa 2.</p>';
+    } else {
+      const catRisks = arr(e.risks).filter(r => r.category_id === currentCat.id);
+      const catApps = arr(e.applications).filter(a => a.application.category_id === currentCat.id);
+      const fyMetrics = arr(x.metrics).filter(m => m.category_id === currentCat.id && m.months === 12 && m.import_id === period);
+
+      body = `
+        <h2>¿Cómo protege y genera valor?</h2>
+        <div class="tabs">
+          <button type="button" class="${stage2Tab === 'protection' ? 'active' : 'secondary'}" data-s2tab="protection">Protección de valor</button>
+          <button type="button" class="${stage2Tab === 'generation' ? 'active' : 'secondary'}" data-s2tab="generation">Generación de valor</button>
+        </div>
+        <div class="chips">
+          ${linked.map(z => `<button type="button" class="${z.id === currentCat.id ? 'active' : 'secondary'}" data-cat="${esc(z.id)}">${esc(z.name)}</button>`).join('')}
+        </div>
+        ${stage2Tab === 'protection' ? `
+          <h3>Amenazas compartidas en ${esc(currentCat.name)}</h3>
+          ${catRisks.map(r => {
+            const mit = arr(x.mitigation).find(m => m.risk_id === r.id);
+            return `<div class="box">
+              <strong>${esc(r.threat_title)}</strong> · <small>P ${r.probability}/5 × S ${r.severity}/5</small>
+              <p class="muted">${esc(r.threat_description)}</p>
+              <form data-autosave="mitigation" data-territory="${esc(id)}" data-risk="${esc(r.id)}">
+                <label>Mitigación específica de esta tecnología (0–5)</label>
+                <div class="choices">
+                  ${[0, 1, 2, 3, 4, 5].map(v => `<label><input type="radio" name="score" value="${v}" ${mit?.mitigation_score === v ? 'checked' : ''}><span>${v}</span></label>`).join('')}
+                </div>
+                <label>Mecanismo técnico<input name="mechanism" value="${esc(mit?.mitigation_mechanism || '')}" placeholder="Cómo mitiga esta tecnología la amenaza"></label>
+                <label>Fundamento<textarea name="justification" placeholder="Evidencia y supuestos de mitigación...">${esc(mit?.technical_justification || '')}</textarea></label>
+                <p class="autosave" role="status">Autoguardado activo.</p>
+              </form>
+            </div>`;
+          }).join('') || '<p class="muted">No hay amenazas registradas para esta categoría.</p>'}
+          <div class="box">
+            <h3>Registrar nueva amenaza</h3>
+            <form data-kind="risk">
+              <input type="hidden" name="category_id" value="${esc(currentCat.id)}">
+              <label>Dimensión de vulnerabilidad
+                <select name="dimension_id" required><option value="">Seleccionar</option>${arr(x.dimensions).map(dm => `<option value="${esc(dm.dimension_id)}">${esc(dm.title)}</option>`).join('')}</select>
+              </label>
+              <label>Título de la amenaza<input name="title" required></label>
+              <label>Descripción<textarea name="description" required></textarea></label>
+              <label>Evidencia<input name="evidence" placeholder="Fuentes, reportes o datos"></label>
+              <label>Probabilidad de materialización</label>
+              <div class="choices">${PROB_LABELS.map((l, i) => `<label><input type="radio" name="probability" value="${i + 1}" required><span>${l}</span></label>`).join('')}</div>
+              <label>Severidad para el negocio</label>
+              <div class="choices">${SEV_LABELS.map((l, i) => `<label><input type="radio" name="severity" value="${i + 1}" required><span>${l}</span></label>`).join('')}</div>
+              <label>Horizonte</label>
+              <div class="choices">${HORIZONS.map(([k, l]) => `<label><input type="radio" name="horizon" value="${k}" required><span>${l}</span></label>`).join('')}</div>
+              <label>Confianza</label>
+              <div class="choices">${CONFIDENCES.map(([k, l]) => `<label><input type="radio" name="confidence" value="${k}" required><span>${l}</span></label>`).join('')}</div>
+              <label>Fundamento técnico<textarea name="justification" required></textarea></label>
+              <button type="submit">Agregar amenaza</button>
+            </form>
+          </div>
+        ` : `
+          <h3>Aplicaciones económicas en ${esc(currentCat.name)}</h3>
+          ${catApps.map(({ application: a, scenarios: ss }) => {
+            const mech = MECHANISMS.find(m => m[0] === a.mechanism_id) || MECHANISMS[0];
+            return `<div class="box">
+              <form data-autosave="application" data-territory="${esc(id)}" data-app="${esc(a.id)}">
+                <input type="hidden" name="category_id" value="${esc(currentCat.id)}">
+                <label>Aplicación<input name="title" value="${esc(a.application_title)}"></label>
+                <label>Mecanismo
+                  <select name="mechanism_id">${MECHANISMS.map(([k, n]) => `<option value="${k}" ${a.mechanism_id === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
+                </label>
+                <label>Hipótesis y fundamento<textarea name="justification">${esc(a.application_description || '')}</textarea></label>
+                <p class="autosave" role="status">Autoguardado activo.</p>
+              </form>
+              <form data-kind="scenario" class="panel">
+                <input type="hidden" name="application_id" value="${esc(a.id)}">
+                <input type="hidden" name="financial_metric_id" value="${esc(fyMetrics[0]?.id || '')}">
+                <label>Escenario
+                  <select name="scenario_type" required><option value="conservative">Conservador</option><option value="medium" selected>Medio</option><option value="ambitious">Ambicioso</option></select>
+                </label>
+                <label>Confianza</label>
+                <div class="choices">${CONFIDENCES.map(([k, l]) => `<label><input type="radio" name="confidence" value="${k}" required ${k === 'medium' ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+                ${mech[2].map(k => `<label>${k} (fracciones 0–1 cuando aplique)<input name="assumption_${k}" type="number" step="any" required></label>`).join('')}
+                <label>Supuestos técnicos<textarea name="justification" required></textarea></label>
+                <button type="submit" ${fyMetrics.length ? '' : 'disabled'}>Calcular escenario (FY 25-26)</button>
+              </form>
+              ${arr(ss).map(s => `<div class="line">
+                <span><strong>${esc(s.scenario_type)}</strong> · ${val(s.estimated_value)} ${esc(s.currency)} ${s.selected ? '<span class="badge">Seleccionado</span>' : ''}</span>
+                ${!s.selected ? `<button type="button" class="secondary" data-select-scenario="${esc(s.id)}">Seleccionar</button>` : ''}
+              </div>`).join('')}
+            </div>`;
+          }).join('') || '<p class="muted">Sin aplicaciones registradas en esta categoría.</p>'}
+          <div class="box">
+            <h3>Nueva aplicación</h3>
+            <form data-kind="application_new">
+              <input type="hidden" name="category_id" value="${esc(currentCat.id)}">
+              <label>Título de la aplicación<input name="title" required></label>
+              <label>Mecanismo de valor
+                <select name="mechanism_id" required><option value="">Seleccionar</option>${MECHANISMS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+              </label>
+              <label>Hipótesis técnica<textarea name="justification" required></textarea></label>
+              <button type="submit">Crear aplicación</button>
+            </form>
+          </div>
+        `}
+      `;
+    }
+  }
+
+  if (stage === 3) {
+    const crits = arr(w.criteria);
+    const k = crits[criterionIndex];
+    const v = arr(x.evaluations).find(z => z.criterion_id === k?.criterion_id);
+    body = `
+      <div class="line">
+        <h2>Potencial estratégico (${criterionIndex + 1} / ${crits.length})</h2>
+        <div class="tabs">
+          <button type="button" class="secondary" data-crit="-1" ${criterionIndex <= 0 ? 'disabled' : ''}>← Criterio</button>
+          <button type="button" class="secondary" data-crit="1" ${criterionIndex >= crits.length - 1 ? 'disabled' : ''}>Criterio →</button>
+        </div>
+      </div>
+      ${k && v ? `
+        <h3>${esc(k.title)}</h3>
+        <p class="muted">${esc(k.guiding_question)}</p>
+        <form data-autosave="strategic" data-eval="${esc(v.id)}" data-revision="${v.revision}">
+          <div class="rubrics">
+            ${arr(w.rubrics).filter(r => r.criterion_id === k.criterion_id).sort((a, b) => a.score - b.score).map(r => `
+              <label>
+                <input type="radio" name="score" value="${r.score}" ${v.score === r.score ? 'checked' : ''}>
+                <span><strong>${r.score} — ${esc(r.label)}</strong><br>${esc(r.definition)}</span>
+              </label>
+            `).join('')}
+          </div>
+          <label>Justificación profesional<textarea name="justification" placeholder="Evidencia y razonamiento técnico...">${esc(v.professional_justification || '')}</textarea></label>
+          <label><input type="checkbox" name="complete" ${v.status === 'completed' ? 'checked' : ''}> Marcar criterio como completado</label>
+          <p class="autosave" role="status">Autoguardado activo (sin botón Guardar).</p>
+        </form>
+      ` : '<p class="muted">Criterio no disponible.</p>'}
+    `;
+  }
+
+  if (stage === 4) {
+    const r = period ? await rpc('portal_results', { p_import: period }) : {};
+    const z = arr(r.territories).find(k => k.territory_id === id);
+    const comps = z?.integrated?.components || {};
+    body = `
+      <h2>Resultado automático · <span class="badge">Modelo v${val(r.weight_version?.version_number)}</span></h2>
+      <p class="muted">Base financiera fija: FY 25-26 · — indica pendiente (nunca se sustituye por cero).</p>
+      ${WEIGHT_COMPONENTS.map(([k, lbl]) => `<div class="line"><span>${lbl}</span><strong>${val(comps[k])}</strong></div>`).join('')}
+      <div class="line"><strong>Puntuación integral</strong><strong>${val(z?.integrated?.total_points)} / 100</strong></div>
+      <div class="line"><span>Gate Tech Disruption</span><span class="badge">${esc(z?.integrated?.tech_disruption_gate || 'pending')}</span></div>
+      ${x.admin ? `
+        <form data-kind="consolidate" class="box">
+          <h3>Consolidación económica DIENN (sin duplicidades)</h3>
+          <input type="hidden" name="import" value="${esc(period)}">
+          ${arr(e.applications).flatMap(a => arr(a.scenarios).filter(s => s.selected).map(s => `<label><input type="checkbox" name="included" value="${esc(s.id)}"> ${esc(a.application.application_title)} · ${val(s.estimated_value)} ${esc(s.currency)}</label>`)).join('') || '<p class="muted">Sin escenarios seleccionados.</p>'}
+          <label>Justificación de consolidación<textarea name="justification" required></textarea></label>
+          <button type="submit">Consolidar escenarios</button>
+        </form>
+      ` : ''}
+    `;
+  }
+
+  return `
+    <button class="secondary" data-back>← Volver a Fichas</button>
+    <h1>${esc(d.territory?.title)}</h1>
+    <div class="wizard">
+      <aside>${STAGES.map((s, i) => `<button data-stage="${i}" class="${stage === i ? 'active' : 'secondary'}">0${i + 1} · ${s}</button>`).join('')}</aside>
+      <article>${body}</article>
+    </div>
+    <div class="sticky-nav">
+      <button type="button" class="secondary" data-stage-step="-1" ${stage <= 0 ? 'disabled' : ''}>← Etapa anterior</button>
+      <span>Etapa ${stage + 1} de ${STAGES.length}</span>
+      <button type="button" class="secondary" data-stage-step="1" ${stage >= STAGES.length - 1 ? 'disabled' : ''}>Siguiente etapa →</button>
+    </div>
+    ${premisesHtml()}
+  `;
+}
+
+async function renderThirdParty() {
+  reviewRows = arr(await rpc('portal_third_party_reviews'));
+  const rows = reviewRows.filter(r => r.area === reviewArea);
+  const active = rows.find(r => r.id === activeReviewId);
+
+  return `
+    <small>COLABORACIÓN / DIRECCIÓN TÉCNICA</small>
+    <h1>Validaciones con terceros</h1>
+    <p class="muted">Los ajustes acordados con cada área actualizan definitivamente la amenaza original y recalculan todas las fichas vinculadas.</p>
+    <div class="tabs">
+      ${['Legal', 'Compras', 'Mercadeo'].map(a => `<button data-area="${a}" class="${a === reviewArea ? 'active' : 'secondary'}">${a}</button>`).join('')}
+    </div>
+    <div class="grid">
+      <div class="box"><small>Pendientes</small><div class="metric">${rows.filter(r => !r.review_status).length}</div></div>
+      <div class="box"><small>Validadas</small><div class="metric">${rows.filter(r => r.review_status === 'validated').length}</div></div>
+      <div class="box"><small>Con observaciones</small><div class="metric">${rows.filter(r => r.review_status === 'observations').length}</div></div>
+    </div>
+    ${rows.map(r => `<section class="review-item">
+      <div>
+        <small>${esc(r.category_name)}</small>
+        <h3>${esc(r.threat_title)}</h3>
+        <p>${esc(r.threat_description)}</p>
+        <p class="muted">P ${val(r.probability)}/5 · S ${val(r.severity)}/5 · Estado: <strong>${r.review_status === 'validated' ? 'Validada' : r.review_status === 'observations' ? 'Con observaciones' : 'Pendiente'}</strong></p>
+        <p class="muted">Tecnologías: ${arr(r.territories).map(x => esc(x.title)).join(' · ')}</p>
+      </div>
+      <button data-review="${esc(r.id)}">Revisar / editar</button>
+    </section>`).join('') || '<p class="notice">No hay amenazas registradas para esta área.</p>'}
+    ${active ? `
+      <section class="box" id="revieweditor">
+        <h2>${esc(active.threat_title)} (${esc(active.area)})</h2>
+        <form data-kind="third_review">
+          <input type="hidden" name="risk" value="${esc(active.id)}">
+          <input type="hidden" name="expected" value="${esc(active.updated_at)}">
+          <label>Descripción vigente<textarea name="description" required>${esc(active.threat_description)}</textarea></label>
+          <label>Probabilidad (1–5)</label>
+          <div class="choices">${PROB_LABELS.map((l, i) => `<label><input type="radio" name="probability" value="${i + 1}" ${active.probability === i + 1 ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+          <label>Severidad (1–5)</label>
+          <div class="choices">${SEV_LABELS.map((l, i) => `<label><input type="radio" name="severity" value="${i + 1}" ${active.severity === i + 1 ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+          <label>Horizonte</label>
+          <div class="choices">${HORIZONS.map(([k, l]) => `<label><input type="radio" name="horizon" value="${k}" ${active.horizon === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+          <label>Confianza</label>
+          <div class="choices">${CONFIDENCES.map(([k, l]) => `<label><input type="radio" name="confidence" value="${k}" ${active.confidence === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+          <label>Acuerdos y evidencia con ${esc(active.area)}<textarea name="notes" required>${esc(active.notes || '')}</textarea></label>
+          <div class="choices">
+            <label><input type="radio" name="review_status" value="validated" required ${active.review_status === 'validated' ? 'checked' : ''}><span>Validada</span></label>
+            <label><input type="radio" name="review_status" value="observations" required ${active.review_status === 'observations' ? 'checked' : ''}><span>Con observaciones</span></label>
+          </div>
+          <div class="tabs" style="margin-top:16px">
+            <button type="submit">Guardar acuerdo y actualizar amenaza</button>
+            ${arr(active.territories).map(x => `<button type="button" class="secondary" data-open="${esc(x.id)}">Ir a ${esc(x.title)}</button>`).join('')}
+          </div>
+        </form>
+      </section>
+    ` : ''}
+  `;
+}
+
+async function renderResults() {
+  const r = period ? await rpc('portal_results', { p_import: period }) : {};
+  const rows = arr(r.territories);
+  const complete = rows.filter(z => z.integrated?.status === 'success').sort((a, b) => (b.integrated.total_points || 0) - (a.integrated.total_points || 0));
+  const pending = rows.filter(z => z.integrated?.status !== 'success');
+
+  const bubbles = complete.map(z => {
+    const ch = z.integrated.chart || {};
+    const cx = 60 + ((ch.x_economic || 0) / 100) * 490;
+    const cy = 285 - ((ch.y_disruption || 0) / 100) * 245;
+    const rad = 10 + (Number(ch.size_rtw || 1) * 3.5);
+    return `<g data-open="${esc(z.territory_id)}" style="cursor:pointer">
+      <circle cx="${cx}" cy="${cy}" r="${rad}" fill="#009DCE" fill-opacity="0.75" stroke="#00C8EB" stroke-width="2"></circle>
+      <text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="#fff" font-size="10" font-weight="700">${esc(z.territory_id.replace('TECH', 'T'))}</text>
+    </g>`;
+  }).join('');
+
+  return `
+    <small>PRIORIZACIÓN · MODELO v${val(r.weight_version?.version_number)}</small>
+    <h1>Resultados globales</h1>
+    <p class="notice">Base financiera fija: FY 25-26 · Solo se grafican y rankean territorios con evaluación completa. Pendientes se muestran aparte.</p>
+    <section class="panel chart-layout">
+      <div>
+        <svg viewBox="0 0 600 340" role="img" aria-label="Mapa de potencial económico y capacidad de disrupción">
+          <line x1="60" y1="30" x2="60" y2="285" stroke="#324A63" stroke-width="1.5"/>
+          <line x1="60" y1="285" x2="565" y2="285" stroke="#324A63" stroke-width="1.5"/>
+          <text x="312" y="322" fill="#D2EAF5" text-anchor="middle" font-size="12">Potencial económico (0–100)</text>
+          <text transform="translate(18 160) rotate(-90)" fill="#D2EAF5" text-anchor="middle" font-size="12">Capacidad de disrupción (0–100)</text>
+          ${bubbles}
+        </svg>
+        ${!complete.length ? '<p class="muted">Sin burbujas hasta completar los componentes requeridos.</p>' : ''}
+      </div>
+      <div>
+        <h3>Leyenda interactiva</h3>
+        ${rows.map(z => `<div class="legend-item"><button class="secondary" data-open="${esc(z.territory_id)}"><strong>${esc(z.territory_id.replace('TECH', 'T'))}</strong> · ${esc(z.title)}</button></div>`).join('')}
+      </div>
+    </section>
+    <section class="panel">
+      <h3>Ranking (evaluaciones completas: ${complete.length})</h3>
+      <table>
+        <thead><tr><th>#</th><th>Territorio</th><th>Tendencias</th><th>Negocio</th><th>Estratégico</th><th>Integral</th><th>Gate</th></tr></thead>
+        <tbody>
+          ${complete.map((z, i) => `<tr>
+            <td>${i + 1}</td>
+            <td><button class="secondary" data-open="${esc(z.territory_id)}">${esc(z.title)}</button></td>
+            <td>${val(z.integrated?.trend_points)}</td>
+            <td>${val(z.integrated?.economic_points)}</td>
+            <td>${val(z.integrated?.strategic_points)}</td>
+            <td><strong>${val(z.integrated?.total_points)}</strong></td>
+            <td><span class="badge">${esc(z.integrated?.tech_disruption_gate)}</span></td>
+          </tr>`).join('') || '<tr><td colspan="7" class="muted">Aún no hay territorios con evaluación completa.</td></tr>'}
+        </tbody>
+      </table>
+      ${pending.length ? `<h3>Pendientes (${pending.length})</h3>
+        <p class="muted">${pending.map(z => `${esc(z.title)} (faltan: ${arr(z.integrated?.pending_components).join(', ') || 'insumos'})`).join(' · ')}</p>` : ''}
+    </section>
+    ${premisesHtml()}
+  `;
+}
+
+function renderUsers() {
+  const canManage = c.admin || c.director;
+  return `
+    <div class="line">
+      <div><small>ADMINISTRACIÓN</small><h1>Usuarios y asignaciones</h1></div>
+      ${canManage ? '<button id="btn-new-user">+ Nuevo usuario</button>' : ''}
+    </div>
+    <table>
+      <thead><tr><th>Usuario</th><th>Cargo / Rol</th><th>Fichas</th><th>Estado</th><th></th></tr></thead>
+      <tbody>
+        ${arr(c.members).map(m => {
+          const count = m.team_role === 'director' ? 'Todas' : arr(c.assignments).filter(a => a.member_id === m.member_id).length;
+          return `<tr>
+            <td><strong>${esc(m.full_name || m.email)}</strong><br><small>${esc(m.email)}</small></td>
+            <td>${esc(m.team_role)}</td>
+            <td>${count}</td>
+            <td><span class="badge">${esc(m.status)}</span></td>
+            <td>${canManage ? `<button class="secondary" data-edit-user="${esc(m.member_id)}">Editar</button>` : ''}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+async function renderModelConfig() {
+  if (!w.is_master) return '<p class="notice err">Acceso restringido al usuario maestro de DIENN.</p>';
+  modelCfg = await rpc('model_weights_list');
+  const active = modelCfg.active;
+  const draft = arr(modelCfg.versions).find(v => v.status === 'draft');
+  const baseW = draft ? draft.weights : active.weights;
+
+  return `
+    <small>GOBERNANZA DEL MODELO · EXCLUSIVO USUARIO MAESTRO</small>
+    <h1>Configuración del modelo</h1>
+    <p class="notice">Versión activa oficial: <strong>v${active.version_number}</strong> (${esc(active.reason)}). Los borradores y simulaciones no alteran los resultados oficiales hasta su activación explícita.</p>
+    <form id="weights-form" class="box" data-draft-id="${esc(draft?.id || '')}" data-draft-rev="${draft?.revision || ''}">
+      <table>
+        <thead><tr><th>Componente</th><th>Peso vigente (v${active.version_number})</th><th>Peso propuesto (%)</th></tr></thead>
+        <tbody>
+          ${WEIGHT_COMPONENTS.map(([k, lbl]) => `<tr>
+            <td><strong>${lbl}</strong></td>
+            <td>${Number(active.weights[k]).toFixed(2)}%</td>
+            <td><input type="number" step="0.5" min="0" max="100" name="w_${k}" value="${Number(baseW[k]).toFixed(2)}" required></td>
+          </tr>`).join('')}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th>Total exacto requerido: 100.00%</th>
+            <th>100.00%</th>
+            <th id="weights-total">100.00%</th>
+          </tr>
+        </tfoot>
+      </table>
+      <div class="grid-2">
+        <label>Motivo del cambio<input name="reason" value="${esc(draft?.reason || '')}" required placeholder="Ej. Ajuste de prioridad estratégica Q2"></label>
+        <label>Referencia de decisión C-Level<input name="c_level_ref" value="${esc(draft?.c_level_ref || '')}" placeholder="Ej. Acta Comité Ejecutivo 18/12"></label>
+      </div>
+      <div class="tabs">
+        <button type="button" class="secondary" id="btn-reset-weights">Restablecer a vigente</button>
+        <button type="button" class="secondary" id="btn-save-draft">Guardar borrador</button>
+        <button type="button" class="ghost" id="btn-sim-weights">Simular con datos reales</button>
+        ${draft ? `<button type="button" id="btn-activate-weights">Activar borrador v${draft.version_number}</button>` : ''}
+      </div>
+    </form>
+    ${simResult ? `
+      <section class="box">
+        <span class="badge warn">SIMULACIÓN (NO OFICIAL)</span>
+        <h3>Impacto simulado sobre datos reales (FY 25-26)</h3>
+        <table>
+          <thead><tr><th>Territorio</th><th>Actual</th><th>Simulado</th><th>Diferencia</th><th>Estado</th></tr></thead>
+          <tbody>
+            ${arr(simResult.territories).map(x => `<tr>
+              <td>${esc(x.title)}</td>
+              <td>${val(x.current_points)}</td>
+              <td><strong>${val(x.simulated_points)}</strong></td>
+              <td>${x.delta_points == null ? '—' : (x.delta_points > 0 ? '+' : '') + x.delta_points}</td>
+              <td>${esc(x.status)}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </section>
+    ` : ''}
+    <section class="panel">
+      <h3>Historial de versiones</h3>
+      <table>
+        <thead><tr><th>Versión</th><th>Estado</th><th>Motivo</th><th>Ref. C-Level</th><th>Fecha</th><th></th></tr></thead>
+        <tbody>
+          ${arr(modelCfg.versions).map(v => `<tr>
+            <td><strong>v${v.version_number}</strong></td>
+            <td><span class="badge">${esc(v.status)}</span></td>
+            <td>${esc(v.reason)}</td>
+            <td>${esc(v.c_level_ref || '—')}</td>
+            <td>${v.activated_at ? new Date(v.activated_at).toLocaleDateString() : '—'}</td>
+            <td>${v.status === 'historical' ? `<button class="secondary" data-restore-ver="${esc(v.id)}">Restaurar</button>` : ''}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </section>
+  `;
+}
+
+function readWeightsForm() {
+  const f = $('weights-form');
+  const fd = new FormData(f);
+  const weights = {};
+  let sum = 0;
+  for (const [k] of WEIGHT_COMPONENTS) {
+    const num = Number(fd.get('w_' + k) || 0);
+    weights[k] = Math.round(num * 100) / 100;
+    sum += weights[k];
+  }
+  sum = Math.round(sum * 100) / 100;
+  return { weights, sum, reason: fd.get('reason'), c_level_ref: fd.get('c_level_ref'), id: f.dataset.draftId || null, revision: f.dataset.draftRev ? Number(f.dataset.draftRev) : null };
+}
+
+function openUserModal(member = null) {
+  const modal = $('modal');
+  const isNew = !member;
+  const cargos = ['Director de Técnica', 'Gerencia Técnica', 'Soporte de Técnica', 'DIENN'];
+  modal.innerHTML = `
+    <h2>${isNew ? 'Nuevo usuario' : 'Editar usuario'}</h2>
+    <form id="user-modal-form" data-member="${esc(member?.member_id || '')}">
+      <label>Nombre completo<input name="full_name" value="${esc(member?.full_name || '')}" required></label>
+      <label>Correo corporativo<input name="email" type="email" value="${esc(member?.email || '')}" required></label>
+      <label>Cargo
+        <select name="cargo" required>
+          ${cargos.map(cg => `<option value="${cg}">${cg}</option>`).join('')}
+        </select>
+      </label>
+      <label>${isNew ? 'Clave temporal' : 'Nueva clave temporal (opcional para reset)'}
+        <input name="temp_password" type="password" ${isNew ? 'required' : ''} minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres">
+      </label>
+      <fieldset style="border:1px solid var(--border);padding:12px;margin:14px 0">
+        <legend>Fichas asignadas</legend>
+        ${arr(w.territories).map(z => `<label style="margin:6px 0"><input type="checkbox" name="territory" value="${esc(z.territory_id)}" ${member && arr(c.assignments).some(a => a.member_id === member.member_id && a.territory_id === z.territory_id && a.assignment_role === 'owner') ? 'checked' : ''}> ${esc(z.title)}</label>`).join('')}
+      </fieldset>
+      <div class="tabs">
+        <button type="submit">${isNew ? 'Crear usuario' : 'Guardar cambios'}</button>
+        <button type="button" class="secondary" id="close-modal">Cancelar</button>
+      </div>
+      <p id="modal-msg" class="muted"></p>
+    </form>
+  `;
+  modal.showModal();
+}
+
+async function render() {
+  await flushAll();
+  const navItems = ['Inicio', 'Fichas', 'Validaciones con terceros', 'Resultados', 'Usuarios'];
+  if (w.is_master) navItems.push('Configuración del modelo');
+
+  $('nav').innerHTML = navItems.map(n => `<button data-tab="${n}" class="${tab === n ? 'active' : ''}">${n}</button>`).join('');
+  $('content').innerHTML = '<p class="muted">Cargando…</p>';
+
+  let h = '';
+  if (tab === 'Inicio') h = await renderInicio();
+  else if (tab === 'Fichas') {
+    h = id ? await renderDossier()
+      : view === 'trends' ? renderTrendsMatrix()
+      : view === 'list' ? `<button class="secondary" data-view="home">← Fichas</button><h1>Fichas tecnológicas</h1>${arr(w.territories).map(x => `<div class="line"><button class="secondary" data-open="${esc(x.territory_id)}">${esc(x.title)}</button><span>${integralPct(x)}% integral · ${val(x.strategic?.completed_criteria)}/4 est.</span></div>`).join('')}`
+      : `<h1>Fichas</h1><div class="grid-2"><button class="entry secondary" data-view="trends">01 · Matriz de tendencias<br><small>Cruce 8 × 10 y publicación DIENN</small></button><button class="entry secondary" data-view="list">02 · Fichas tecnológicas<br><small>10 territorios tecnológicos</small></button></div>`;
+  } else if (tab === 'Validaciones con terceros') h = await renderThirdParty();
+  else if (tab === 'Resultados') h = await renderResults();
+  else if (tab === 'Usuarios') h = renderUsers();
+  else if (tab === 'Configuración del modelo') h = await renderModelConfig();
+
+  $('content').innerHTML = h + '<p id="msg" role="status"></p>';
+}
+
+async function safe(fn) {
+  try { await fn(); }
+  catch (e) {
+    const m = $('msg') || $('content');
+    m.textContent = e.message;
+  }
+}
+
+// Autosave handlers (No Guardar button in evaluations)
+function triggerAutosave(form) {
+  const kind = form.dataset.autosave;
+  const status = form.querySelector('.autosave');
+  const fd = new FormData(form);
+  const p = Object.fromEntries(fd);
+
+  if (kind === 'category_matrix') {
+    if (!p.justification?.trim()) { status.textContent = 'Pendiente: indica el fundamento para autoguardar.'; return; }
+    status.textContent = 'Guardando…'; status.classList.remove('err');
+    debounceSave(`cat_${form.dataset.territory}`, 500, async () => {
+      try {
+        const x = await rpc('portal_context', { p_territory: form.dataset.territory });
+        for (const [k, v] of Object.entries(p).filter(([key]) => key.startsWith('cat_'))) {
+          const old = arr(x.mapping).find(m => m.category_id === k.slice(4));
+          if (old?.impact_intensity !== Number(v)) {
+            await rpc('portal_save_technical_input', { p_territory: form.dataset.territory, p_kind: 'category', p_data: { category_id: k.slice(4), score: Number(v), justification: p.justification } });
+          }
+        }
+        status.textContent = 'Guardado automáticamente en Supabase.';
+      } catch (e) { status.textContent = 'Error al guardar: ' + e.message; status.classList.add('err'); }
+    });
+  }
+
+  if (kind === 'trend') {
+    if (p.score === undefined) { status.textContent = 'Selecciona un nivel 0–3.'; return; }
+    status.textContent = 'Guardando…'; status.classList.remove('err');
+    debounceSave(`trend_${form.dataset.trend}_${form.dataset.territory}`, 500, async () => {
+      try {
+        const res = await rpc('trend_save', { p_trend: form.dataset.trend, p_territory: form.dataset.territory, p_revision: Number(form.dataset.revision), p_score: Number(p.score), p_note: p.note || '', p_publish: false });
+        form.dataset.revision = res.revision;
+        status.textContent = 'Guardado automáticamente (borrador revisado).';
+      } catch (e) { status.textContent = 'Error: ' + e.message; status.classList.add('err'); }
+    });
+  }
+
+  if (kind === 'mitigation') {
+    if (p.score === undefined || !p.justification?.trim()) { status.textContent = 'Indica nivel (0–5) y fundamento para autoguardar.'; return; }
+    status.textContent = 'Guardando…'; status.classList.remove('err');
+    debounceSave(`mit_${form.dataset.risk}`, 500, async () => {
+      try {
+        await rpc('portal_save_technical_input', { p_territory: form.dataset.territory, p_kind: 'mitigation', p_data: { risk_id: form.dataset.risk, score: Number(p.score), mechanism: p.mechanism, justification: p.justification } });
+        status.textContent = 'Guardado automáticamente.';
+      } catch (e) { status.textContent = 'Error: ' + e.message; status.classList.add('err'); }
+    });
+  }
+
+  if (kind === 'application') {
+    if (!p.title?.trim() || !p.justification?.trim()) { status.textContent = 'Título e hipótesis requeridos para autoguardar.'; return; }
+    status.textContent = 'Guardando…'; status.classList.remove('err');
+    debounceSave(`app_${form.dataset.app}`, 600, async () => {
+      try {
+        await rpc('portal_save_technical_input', { p_territory: form.dataset.territory, p_kind: 'application', p_data: { id: form.dataset.app, category_id: p.category_id, title: p.title, mechanism_id: p.mechanism_id, justification: p.justification } });
+        status.textContent = 'Guardado automáticamente.';
+      } catch (e) { status.textContent = 'Error: ' + e.message; status.classList.add('err'); }
+    });
+  }
+
+  if (kind === 'strategic') {
+    status.textContent = 'Guardando…'; status.classList.remove('err');
+    debounceSave(`strat_${form.dataset.eval}`, 600, async () => {
+      try {
+        const res = await rpc('save_strategic_evaluation', {
+          p_evaluation_id: form.dataset.eval,
+          p_expected_revision: Number(form.dataset.revision),
+          p_score: p.score ? Number(p.score) : null,
+          p_justification: p.justification || '',
+          p_complete: fd.has('complete')
+        });
+        form.dataset.revision = res.evaluation.revision;
+        status.textContent = 'Guardado automáticamente.';
+      } catch (e) { status.textContent = 'Error: ' + e.message; status.classList.add('err'); }
+    });
+  }
+}
+
+document.addEventListener('change', e => {
+  const f = e.target.closest('form[data-autosave]');
+  if (f) triggerAutosave(f);
+  if (e.target.closest('#weights-form')) {
+    const { sum } = readWeightsForm();
+    const el = $('weights-total');
+    if (el) { el.textContent = `${sum.toFixed(2)}% ${sum === 100 ? '✓' : `(dif: ${(sum - 100).toFixed(2)}%)`}`; el.style.color = sum === 100 ? '#00C8EB' : '#E06C75'; }
+  }
+});
+
+document.addEventListener('input', e => {
+  const f = e.target.closest('form[data-autosave]');
+  if (f && (e.target.tagName === 'TEXTAREA' ||
