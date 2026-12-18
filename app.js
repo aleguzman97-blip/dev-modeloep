@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 const client = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '\x26amp;', '<': '\x26lt;', '>': '\x26gt;', '"': '\x26quot;', "'": '\x26#39;' }[m]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 const arr = x => Array.isArray(x) ? x : [];
 const val = x => (x === null || x === undefined || x === '') ? '—' : x;
 
@@ -894,4 +894,165 @@ document.addEventListener('change', e => {
 
 document.addEventListener('input', e => {
   const f = e.target.closest('form[data-autosave]');
-  if (f && (e.target.tagName === 'TEXTAREA' ||
+  if (f && (e.target.tagName === 'TEXTAREA' || e.target.type === 'text')) triggerAutosave(f);
+});
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button, g[data-open]');
+  if (!b) return;
+  if (b.id === 'close-modal') { $('modal').close(); return; }
+  if (b.id === 'btn-new-user') { openUserModal(null); return; }
+  if (b.dataset.editUser) { openUserModal(arr(c.members).find(m => m.member_id === b.dataset.editUser)); return; }
+  if (b.dataset.tab) { tab = b.dataset.tab; id = null; view = 'home'; simResult = null; safe(render); return; }
+  if (b.dataset.view) { view = b.dataset.view; id = null; safe(render); return; }
+  if (b.dataset.open) { tab = 'Fichas'; id = b.dataset.open; stage = 0; criterionIndex = 0; openDossierField = null; safe(render); return; }
+  if (b.hasAttribute('data-back')) { id = null; view = 'list'; safe(render); return; }
+  if (b.dataset.stage !== undefined) { stage = Number(b.dataset.stage); safe(render); return; }
+  if (b.dataset.stageStep) { stage += Number(b.dataset.stageStep); safe(render); return; }
+  if (b.dataset.s2tab) { stage2Tab = b.dataset.s2tab; safe(render); return; }
+  if (b.dataset.cat) { catId = b.dataset.cat; safe(render); return; }
+  if (b.dataset.crit) { criterionIndex += Number(b.dataset.crit); safe(render); return; }
+  if (b.dataset.cell) { cell = b.dataset.cell.split('|'); safe(render); return; }
+  if (b.hasAttribute('data-collapse')) { cell = null; safe(render); return; }
+  if (b.dataset.editField) { openDossierField = openDossierField === b.dataset.editField ? null : b.dataset.editField; safe(render); return; }
+  if (b.dataset.reviewHome) { reviewArea = b.dataset.reviewHome; tab = 'Validaciones con terceros'; id = null; activeReviewId = null; safe(render); return; }
+  if (b.dataset.area) { reviewArea = b.dataset.area; activeReviewId = null; safe(render); return; }
+  if (b.dataset.review) { activeReviewId = b.dataset.review; safe(render); return; }
+
+  if (b.dataset.selectScenario) {
+    const reason = prompt('Motivo para seleccionar este escenario:');
+    if (!reason) return;
+    safe(async () => { await rpc('portal_select_scenario', { p_territory: id, p_scenario: b.dataset.selectScenario, p_reason: reason }); await refresh(); await render(); });
+  }
+  if (b.id === 'btn-publish-trends') {
+    if (!confirm('¿Publicar todas las tendencias revisadas para habilitar el cálculo oficial?')) return;
+    safe(async () => { await rpc('trend_publish_all', { p_reason: 'Publicación global DIENN' }); await refresh(); await render(); });
+  }
+  if (b.dataset.ai === 'trend_prescore') {
+    const key = `trend_${b.dataset.trend}_${b.dataset.territory}`;
+    b.disabled = true;
+    safe(async () => {
+      try {
+        const res = await callEdge('dienn-ai-engine', { action: 'trend_prescore', trend_id: b.dataset.trend, territory_id: b.dataset.territory });
+        const prop = res.proposal || res.cross;
+        aiOutput[key] = `Propuesta IA (no guardada): Score ${prop?.score ?? prop?.original_score}/3 — ${prop?.analysis || prop?.original_analysis}`;
+      } catch (err) {
+        aiOutput[key] = `IA no disponible (${err.message}). Puedes continuar la evaluación manual.`;
+      }
+      await render();
+    });
+  }
+  if (b.id === 'btn-reset-weights') { simResult = null; safe(render); }
+  if (b.id === 'btn-save-draft') {
+    safe(async () => {
+      const d = readWeightsForm();
+      if (d.sum !== 100) throw Error('La suma exacta debe ser 100.00%.');
+      await rpc('model_weights_save_draft', { p_id: d.id, p_revision: d.revision, p_weights: d.weights, p_reason: d.reason, p_c_level_ref: d.c_level_ref });
+      await render(); $('msg').textContent = 'Borrador guardado.';
+    });
+  }
+  if (b.id === 'btn-sim-weights') {
+    safe(async () => {
+      const d = readWeightsForm();
+      if (d.sum !== 100) throw Error('La suma exacta debe ser 100.00% para simular.');
+      simResult = await rpc('model_weights_simulate', { p_import: period, p_weights: d.weights });
+      await render();
+    });
+  }
+  if (b.id === 'btn-activate-weights') {
+    if (!confirm('¿Activar esta configuración de pesos como versión oficial para toda la plataforma?')) return;
+    safe(async () => {
+      const d = readWeightsForm();
+      await rpc('model_weights_activate', { p_id: d.id, p_revision: d.revision, p_reason: d.reason, p_c_level_ref: d.c_level_ref });
+      simResult = null; await refresh(); await render(); $('msg').textContent = 'Nueva versión activada oficialmente.';
+    });
+  }
+  if (b.dataset.restoreVer) {
+    const reason = prompt('Motivo de la restauración (requerido para auditoría):');
+    if (!reason) return;
+    safe(async () => { await rpc('model_weights_restore', { p_source_id: b.dataset.restoreVer, p_reason: reason }); simResult = null; await refresh(); await render(); $('msg').textContent = 'Versión restaurada.'; });
+  }
+});
+
+document.addEventListener('submit', e => {
+  const f = e.target;
+  if (f.id === 'user-modal-form') {
+    e.preventDefault();
+    const fd = new FormData(f);
+    const memberId = f.dataset.member;
+    const selected = fd.getAll('territory');
+    safe(async () => {
+      if (memberId) {
+        for (const z of arr(w.territories)) {
+          const old = arr(c.assignments).find(a => a.territory_id === z.territory_id && a.assignment_role === 'owner')?.member_id || null;
+          const next = selected.includes(z.territory_id) ? memberId : old === memberId ? null : old;
+          if (next !== old) await rpc('reassign_territory_owner', { p_territory_id: z.territory_id, p_new_member_id: next, p_expected_owner_id: old, p_reason: 'Edición desde modal Usuarios' });
+        }
+        $('modal').close(); await refresh(); await render(); $('msg').textContent = 'Asignaciones actualizadas.';
+      } else {
+        try {
+          await callEdge('team-admin', { action: 'create_user', full_name: fd.get('full_name'), email: fd.get('email'), cargo: fd.get('cargo'), temp_password: fd.get('temp_password'), territories: selected });
+          $('modal').close(); await refresh(); await render(); $('msg').textContent = 'Usuario creado.';
+        } catch (err) {
+          $('modal-msg').textContent = `Alta en servidor pendiente de configurar en Edge Function team-admin (${err.message}).`;
+        }
+      }
+    });
+    return;
+  }
+
+  if (!f.dataset.kind) return;
+  e.preventDefault();
+  const btn = f.querySelector('button[type="submit"], button:not([type])');
+  if (btn) btn.disabled = true;
+  safe(async () => {
+    try {
+      const fd = new FormData(f), p = Object.fromEntries(fd), k = f.dataset.kind;
+      if (k === 'dossier_save') {
+        await rpc('portal_save_dossier_field', { p_territory: id, p_field: p.field_id, p_previous: p.previous, p_content: p.content, p_reason: p.reason });
+        openDossierField = null;
+      } else if (k === 'risk') {
+        await rpc('portal_save_risk', { p_territory: id, p_data: { ...p, probability: Number(p.probability), severity: Number(p.severity) } });
+      } else if (k === 'application_new') {
+        await rpc('portal_save_technical_input', { p_territory: id, p_kind: 'application', p_data: p });
+      } else if (k === 'scenario') {
+        const assumptions = {};
+        for (const key of Object.keys(p)) if (key.startsWith('assumption_')) { assumptions[key.slice(11)] = Number(p[key]); delete p[key]; }
+        await rpc('portal_save_technical_input', { p_territory: id, p_kind: 'scenario', p_data: { ...p, assumptions } });
+      } else if (k === 'consolidate') {
+        await rpc('portal_consolidate_economics', { p_territory: id, p_import: p.import, p_included: fd.getAll('included'), p_reason: p.justification });
+      } else if (k === 'third_review') {
+        await rpc('portal_save_third_party_review', {
+          p_risk: p.risk, p_expected: p.expected || null, p_status: p.review_status, p_notes: p.notes,
+          p_probability: p.probability ? Number(p.probability) : null,
+          p_severity: p.severity ? Number(p.severity) : null,
+          p_horizon: p.horizon || null, p_confidence: p.confidence || null, p_description: p.description || null
+        });
+        activeReviewId = null;
+      }
+      await refresh(); await render(); $('msg').textContent = 'Operación completada.';
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+});
+
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  $('status').textContent = 'Verificando…';
+  try {
+    const { error } = await client.auth.signInWithPassword({ email: $('email').value, password: $('password').value });
+    if (error) throw error;
+    await refresh();
+    $('password').value = '';
+    $('login').hidden = true;
+    $('workspace').hidden = false;
+    await render();
+  } catch (err) {
+    $('status').textContent = err.message;
+    $('login').hidden = false;
+    $('workspace').hidden = true;
+    await client.auth.signOut();
+  }
+};
+$('logout').onclick = async () => { await client.auth.signOut(); location.reload(); };
