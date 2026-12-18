@@ -185,7 +185,6 @@ function renderTrendsMatrix() {
   const activeIds = new Set(arr(w.territories).map(z => z.territory_id));
   const ts = arr(t.territories).filter(x => activeIds.has(x.id)), rs = arr(t.trends), cs = arr(t.crosses);
   const scaleDefs = ['0 · Sin relación', '1 · Indirecta', '2 · Parcial', '3 · Directa'];
-  const unpublished = cs.filter(x => x.reviewed && !x.published && x.score !== null).length;
 
   const detailPanel = a => {
     if (!a) return '';
@@ -219,7 +218,7 @@ function renderTrendsMatrix() {
   return `
     <div class="line">
       <button class="secondary" data-view="home">← Fichas</button>
-      ${t.admin ? `<button id="btn-publish-trends" ${unpublished ? '' : 'disabled'}>Publicar tendencias revisadas (${unpublished})</button>` : ''}
+      <span class="muted">Autoguardado directo con historial de cambios</span>
     </div>
     <h2>Matriz de tendencias (8 × 10)</h2>
     <p class="muted">0: Sin relación identificable · 1: Contribuye indirectamente · 2: Responde parcialmente · 3: Responde directamente · —: Pendiente</p>
@@ -235,7 +234,7 @@ function renderTrendsMatrix() {
               ${ts.map(x => {
                 const a = cs.find(z => z.trend_id === r.id && z.territory_id === x.id);
                 const bg = a?.score == null ? '#10243A' : ['#172B43', '#1E4E6E', '#18759C', '#009DCE'][a.score];
-                return `<td style="text-align:center"><button ${a ? '' : 'disabled'} data-cell="${esc(r.id + '|' + x.id)}" style="background:${bg};min-width:44px">${val(a?.score)}${a?.published ? ' ✓' : ''}</button></td>`;
+                return `<td style="text-align:center"><button ${a ? '' : 'disabled'} data-cell="${esc(r.id + '|' + x.id)}" style="background:${bg};min-width:44px">${val(a?.score)}</button></td>`;
               }).join('')}
             </tr>
             ${cell?.[0] === r.id ? `<tr><td colspan="${ts.length + 1}">${detailPanel(cs.find(z => z.trend_id === r.id && z.territory_id === cell[1]))}</td></tr>` : ''}
@@ -875,7 +874,7 @@ async function render() {
             ${w.is_master ? `<button type="button" class="secondary" style="padding:5px 10px;font-size:12px" data-reset-territory="${esc(x.territory_id)}" data-reset-title="${esc(x.title)}">Reiniciar</button>` : ''}
           </div>
         </div>`).join('')}${(c.director || c.admin) && arr(w.archived_territories).length ? `<details class="panel"><summary>Fichas archivadas (${arr(w.archived_territories).length})</summary><p class="muted">Guardadas como versión anterior. No aparecen en la plataforma ni en asignaciones.</p>${arr(w.archived_territories).map(a => `<div class="line"><div><strong>${esc(a.title)}</strong><br><small>${a.archived_at ? new Date(a.archived_at).toLocaleDateString() : ''} ${a.archive_reason ? '· ' + esc(a.archive_reason) : ''}</small></div><button type="button" class="secondary" data-restore-territory="${esc(a.territory_id)}">Restaurar</button></div>`).join('')}</details>` : ''}`
-      : `<h1>Fichas</h1><div class="grid-2"><button class="entry secondary" data-view="trends">01 · Matriz de tendencias<br><small>Cruce 8 × 10 y publicación DIENN</small></button><button class="entry secondary" data-view="list">02 · Fichas tecnológicas<br><small>10 territorios tecnológicos</small></button></div>`;
+      : `<h1>Fichas</h1><div class="grid-2"><button class="entry secondary" data-view="trends">01 · Matriz de tendencias<br><small>Cruce 8 × 10 · autoguardado con historial</small></button><button class="entry secondary" data-view="list">02 · Fichas tecnológicas<br><small>10 territorios tecnológicos</small></button></div>`;
   } else if (tab === 'Validaciones con terceros') h = await renderThirdParty();
   else if (tab === 'Resultados') h = await renderResults();
   else if (tab === 'Usuarios') h = renderUsers();
@@ -951,9 +950,11 @@ function triggerAutosave(form, target = null) {
     status.textContent = 'Guardando…'; status.classList.remove('err');
     debounceSave(`trend_${form.dataset.trend}_${form.dataset.territory}`, 400, async () => {
       try {
-        const res = await rpc('trend_save', { p_trend: form.dataset.trend, p_territory: form.dataset.territory, p_revision: Number(form.dataset.revision), p_score: Number(p.score), p_note: p.note || '', p_publish: false });
+        const res = await rpc('trend_save', { p_trend: form.dataset.trend, p_territory: form.dataset.territory, p_revision: Number(form.dataset.revision), p_score: Number(p.score), p_note: p.note || '', p_publish: true });
         form.dataset.revision = res.revision;
-        status.textContent = 'Guardado automáticamente.';
+        const localCross = arr(t?.crosses).find(z => z.trend_id === form.dataset.trend && z.territory_id === form.dataset.territory);
+        if (localCross) { localCross.score = res.score; localCross.note = res.note; localCross.revision = res.revision; localCross.reviewed = true; localCross.published = true; }
+        status.textContent = 'Guardado automáticamente y registrado en historial.';
       } catch (e) { status.textContent = 'Error: ' + e.message; status.classList.add('err'); }
     });
   }
@@ -1097,10 +1098,7 @@ document.addEventListener('click', e => {
   if (b.dataset.selectScenario) {
     safe(async () => { await rpc('portal_select_scenario', { p_territory: id, p_scenario: b.dataset.selectScenario, p_reason: 'Selección de escenario' }); await refresh(); await render(); });
   }
-  if (b.id === 'btn-publish-trends') {
-    if (!confirm('¿Publicar todas las tendencias revisadas para habilitar el cálculo oficial?')) return;
-    safe(async () => { await rpc('trend_publish_all', { p_reason: 'Publicación global DIENN' }); await refresh(); await render(); });
-  }
+
   if (b.dataset.ai === 'trend_prescore') {
     const key = `trend_${b.dataset.trend}_${b.dataset.territory}`;
     b.disabled = true;

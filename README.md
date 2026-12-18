@@ -1,5 +1,14 @@
-# Exploration Hub · V6.4 Consolidada
+# Exploration Hub · V6.5 Consolidada
 Plataforma de priorización tecnológica — Empresas Polar · DIENN · Tech Disruption Q2.
 
-- Requiere migraciones `22`, `23`, `24`, `25` y `26-archivar-ficha-v6.4.sql` instaladas en Supabase.
-- Permite a Dirección Técnica (Luis Vanegas) y DIENN archivar (eliminar de la visual y de asignaciones) fichas tecnológicas, conservándolas en un historial de fichas archivadas con opción de restauración.
+## Requisitos de base de datos
+- Migración `22-consolidacion-v6.sql` (ya instalada).
+- Migración consolidada `23-paquete-consolidado-v6.5.sql`.
+
+## Cambios consolidados en V6.5
+- **Matriz de tendencias sin publicación manual:** cada calificación (escala 0–3) se guarda y activa automáticamente para resultados, registrando el historial completo del cambio en `trend_history` y `audit_log`.
+- **Fundamento opcional:** ninguna evaluación (tendencias, categorías, mitigaciones, amenazas, aplicaciones, escenarios, potencial estratégico ni configuración del modelo) bloquea el autoguardado por falta de fundamento.
+- **Destildar categorías:** en *¿Dónde puede generar impacto?* se puede desmarcar una opción o usar *Limpiar* para volver a *No evaluado*.
+- **Fichas:** exclusión de *Consideraciones técnicas*; creación de nuevas fichas (`+ Nueva ficha`), archivado reversible por Dirección Técnica/DIENN y reinicio de respuestas exclusivo para usuario maestro.
+- **Economía:** suma automática de escenarios seleccionados por iniciativa sin paso intermedio de consolidación.
+- **Usuarios:** casilla de selección masiva *Marcar / desmarcar todas las fichas*.
