@@ -182,7 +182,8 @@ async function renderInicio() {
 }
 
 function renderTrendsMatrix() {
-  const ts = arr(t.territories), rs = arr(t.trends), cs = arr(t.crosses);
+  const activeIds = new Set(arr(w.territories).map(z => z.territory_id));
+  const ts = arr(t.territories).filter(x => activeIds.has(x.id)), rs = arr(t.trends), cs = arr(t.crosses);
   const scaleDefs = ['0 · Sin relación', '1 · Indirecta', '2 · Parcial', '3 · Directa'];
   const unpublished = cs.filter(x => x.reviewed && !x.published && x.score !== null).length;
 
@@ -204,7 +205,7 @@ function renderTrendsMatrix() {
           <div class="choices">
             ${scaleDefs.map((lbl, v) => `<label><input type="radio" name="score" value="${v}" ${a.score === v ? 'checked' : ''}><span>${lbl}</span></label>`).join('')}
           </div>
-          <label>Fundamento vigente<textarea name="note" placeholder="Justifica la puntuación asignada...">${esc(a.note || '')}</textarea></label>
+          <label>Fundamento vigente (opcional)<textarea name="note" placeholder="Puedes agregar notas o evidencia si lo deseas...">${esc(a.note || '')}</textarea></label>
           <div class="tabs">
             <button type="button" class="ghost" data-ai="trend_prescore" data-trend="${esc(a.trend_id)}" data-territory="${esc(a.territory_id)}">Proponer con IA (Gemini)</button>
           </div>
@@ -263,8 +264,7 @@ async function renderDossier() {
       ['Alcance y ambición', ['scope']],
       ['Estado del arte y frontera científica', ['state_of_art', 'scientific_frontier']],
       ['Referentes competitivos', ['benchmarks']],
-      ['Oportunidades y ventaja tecnológica', ['white_spaces', 'technology_edge']],
-      ['Consideraciones técnicas', ['boundaries', 'validation_questions']]
+      ['Oportunidades y ventaja tecnológica', ['white_spaces', 'technology_edge']]
     ];
     body = groups.map(([title, keys]) => `<section class="panel">
       <h2>${title}</h2>
@@ -287,7 +287,7 @@ async function renderDossier() {
               <input type="hidden" name="previous" value="${esc(currentText)}">
               <p class="muted"><strong>Original DIENN (inmutable):</strong> ${esc(f.original_content?.slice(0, 260))}…</p>
               <label>Versión vigente propuesta<textarea name="content" required>${esc(currentText)}</textarea></label>
-              <label>Motivo del cambio<input name="reason" required placeholder="Ej. Ajuste técnico con evidencia de planta"></label>
+              <label>Motivo del cambio (opcional)<input name="reason" placeholder="Ej. Ajuste técnico con evidencia de planta"></label>
               <button type="submit">Actualizar versión vigente</button>
             </form>
           ` : ''}
@@ -305,7 +305,7 @@ async function renderDossier() {
     ];
     body = `
       <h2>¿Dónde puede generar impacto?</h2>
-      <p class="muted">Selecciona el nivel por categoría. Se guarda automáticamente al indicar el fundamento. Pendiente (sin marcar) es distinto de Nulo (0).</p>
+      <p class="muted">Se guarda automáticamente al marcar cada nivel. Para volver a dejar una categoría como <strong>No evaluada</strong>, vuelve a hacer clic en la opción marcada o pulsa <strong>Limpiar</strong>.</p>
       <form data-autosave="category_matrix" data-territory="${esc(id)}">
         <div class="impact-wrap">
           <table class="impact">
@@ -313,31 +313,33 @@ async function renderDossier() {
               <tr>
                 <th>Categoría</th>
                 ${colDefs.map(([n, def]) => `<th>${n}<span class="col-def">${def}</span></th>`).join('')}
+                <th>Estado</th>
               </tr>
             </thead>
             <tbody>
               ${cats.map(z => {
-                const m = maps.find(k => k.category_id === z.id);
+                const m = maps.find(k => k.category_id === z.id && k.status === 'validated' && k.impact_intensity !== null);
                 return `<tr>
                   <th>${esc(z.name)}</th>
-                  ${[0, 1, 2, 3].map(v => `<td><input aria-label="${esc(z.name)} ${v}" type="radio" name="cat_${esc(z.id)}" value="${v}" ${m?.impact_intensity === v ? 'checked' : ''}></td>`).join('')}
+                  ${[0, 1, 2, 3].map(v => `<td><input aria-label="${esc(z.name)} ${v}" type="radio" class="cat-radio" data-cat-id="${esc(z.id)}" name="cat_${esc(z.id)}" value="${v}" ${m?.impact_intensity === v ? 'checked' : ''}></td>`).join('')}
+                  <td><button type="button" class="clear-btn" data-clear-cat="${esc(z.id)}" ${m ? '' : 'disabled'} title="Dejar como no evaluado">${m ? 'Limpiar' : 'No eval.'}</button></td>
                 </tr>`;
               }).join('')}
             </tbody>
           </table>
         </div>
-        <label>Fundamento de los cambios<textarea name="justification" placeholder="Explica el criterio técnico para las categorías modificadas..."></textarea></label>
-        <p class="autosave" role="status">Selecciona niveles e indica el fundamento para autoguardar.</p>
+        <label>Fundamento o notas (opcional)<textarea name="justification" placeholder="Puedes agregar comentarios o criterios técnicos (opcional)..."></textarea></label>
+        <p class="autosave" role="status">Autoguardado inmediato activo.</p>
       </form>
-      <details class="panel"><summary>Fundamentos registrados (${maps.length})</summary>
-        ${maps.map(m => `<p><strong>${esc(cats.find(z => z.id === m.category_id)?.name)}:</strong> [${m.impact_intensity}] ${esc(m.impact_description)}</p>`).join('') || '<p class="muted">Sin registros aún.</p>'}
+      <details class="panel"><summary>Notas registradas (${maps.filter(m => m.impact_description).length})</summary>
+        ${maps.filter(m => m.impact_description).map(m => `<p><strong>${esc(cats.find(z => z.id === m.category_id)?.name)}:</strong> [${val(m.impact_intensity)}] ${esc(m.impact_description)}</p>`).join('') || '<p class="muted">Sin notas registradas.</p>'}
       </details>
     `;
   }
 
   if (stage === 2) {
     if (!linked.length) {
-      body = '<p class="notice">Primero valida al menos una categoría con impacto > 0 en la Etapa 2.</p>';
+      body = '<p class="notice">Primero marca al menos una categoría con impacto Limitado, Relevante o Estructural en la Etapa 2.</p>';
     } else {
       const catRisks = arr(e.risks).filter(r => r.category_id === currentCat.id);
       const catApps = arr(e.applications).filter(a => a.application.category_id === currentCat.id);
@@ -364,8 +366,8 @@ async function renderDossier() {
                 <div class="choices">
                   ${[0, 1, 2, 3, 4, 5].map(v => `<label><input type="radio" name="score" value="${v}" ${mit?.mitigation_score === v ? 'checked' : ''}><span>${v}</span></label>`).join('')}
                 </div>
-                <label>Mecanismo técnico<input name="mechanism" value="${esc(mit?.mitigation_mechanism || '')}" placeholder="Cómo mitiga esta tecnología la amenaza"></label>
-                <label>Fundamento<textarea name="justification" placeholder="Evidencia y supuestos de mitigación...">${esc(mit?.technical_justification || '')}</textarea></label>
+                <label>Mecanismo técnico (opcional)<input name="mechanism" value="${esc(mit?.mitigation_mechanism || '')}" placeholder="Cómo mitiga esta tecnología la amenaza"></label>
+                <label>Fundamento (opcional)<textarea name="justification" placeholder="Evidencia y supuestos de mitigación (opcional)...">${esc(mit?.technical_justification || '')}</textarea></label>
                 <p class="autosave" role="status">Autoguardado activo.</p>
               </form>
             </div>`;
@@ -379,7 +381,7 @@ async function renderDossier() {
               </label>
               <label>Título de la amenaza<input name="title" required></label>
               <label>Descripción<textarea name="description" required></textarea></label>
-              <label>Evidencia<input name="evidence" placeholder="Fuentes, reportes o datos"></label>
+              <label>Evidencia (opcional)<input name="evidence" placeholder="Fuentes, reportes o datos"></label>
               <label>Probabilidad de materialización</label>
               <div class="choices">${PROB_LABELS.map((l, i) => `<label><input type="radio" name="probability" value="${i + 1}" required><span>${l}</span></label>`).join('')}</div>
               <label>Severidad para el negocio</label>
@@ -388,12 +390,13 @@ async function renderDossier() {
               <div class="choices">${HORIZONS.map(([k, l]) => `<label><input type="radio" name="horizon" value="${k}" required><span>${l}</span></label>`).join('')}</div>
               <label>Confianza</label>
               <div class="choices">${CONFIDENCES.map(([k, l]) => `<label><input type="radio" name="confidence" value="${k}" required><span>${l}</span></label>`).join('')}</div>
-              <label>Fundamento técnico<textarea name="justification" required></textarea></label>
+              <label>Fundamento técnico (opcional)<textarea name="justification" placeholder="Notas adicionales (opcional)..."></textarea></label>
               <button type="submit">Agregar amenaza</button>
             </form>
           </div>
         ` : `
           <h3>Aplicaciones económicas en ${esc(currentCat.name)}</h3>
+          <p class="muted">Los escenarios seleccionados de cada aplicación se suman automáticamente por separado en Protección y Generación de valor.</p>
           ${catApps.map(({ application: a, scenarios: ss }) => {
             const mech = MECHANISMS.find(m => m[0] === a.mechanism_id) || MECHANISMS[0];
             return `<div class="box">
@@ -403,7 +406,7 @@ async function renderDossier() {
                 <label>Mecanismo
                   <select name="mechanism_id">${MECHANISMS.map(([k, n]) => `<option value="${k}" ${a.mechanism_id === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
                 </label>
-                <label>Hipótesis y fundamento<textarea name="justification">${esc(a.application_description || '')}</textarea></label>
+                <label>Hipótesis y fundamento (opcional)<textarea name="justification">${esc(a.application_description || '')}</textarea></label>
                 <p class="autosave" role="status">Autoguardado activo.</p>
               </form>
               <form data-kind="scenario" class="panel">
@@ -415,7 +418,7 @@ async function renderDossier() {
                 <label>Confianza</label>
                 <div class="choices">${CONFIDENCES.map(([k, l]) => `<label><input type="radio" name="confidence" value="${k}" required ${k === 'medium' ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
                 ${mech[2].map(k => `<label>${k} (fracciones 0–1 cuando aplique)<input name="assumption_${k}" type="number" step="any" required></label>`).join('')}
-                <label>Supuestos técnicos<textarea name="justification" required></textarea></label>
+                <label>Supuestos técnicos (opcional)<textarea name="justification" placeholder="Notas opcionales..."></textarea></label>
                 <button type="submit" ${fyMetrics.length ? '' : 'disabled'}>Calcular escenario (FY 25-26)</button>
               </form>
               ${arr(ss).map(s => `<div class="line">
@@ -432,7 +435,7 @@ async function renderDossier() {
               <label>Mecanismo de valor
                 <select name="mechanism_id" required><option value="">Seleccionar</option>${MECHANISMS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
               </label>
-              <label>Hipótesis técnica<textarea name="justification" required></textarea></label>
+              <label>Hipótesis técnica (opcional)<textarea name="justification" placeholder="Opcional..."></textarea></label>
               <button type="submit">Crear aplicación</button>
             </form>
           </div>
@@ -465,9 +468,8 @@ async function renderDossier() {
               </label>
             `).join('')}
           </div>
-          <label>Justificación profesional<textarea name="justification" placeholder="Evidencia y razonamiento técnico...">${esc(v.professional_justification || '')}</textarea></label>
-          <label><input type="checkbox" name="complete" ${v.status === 'completed' ? 'checked' : ''}> Marcar criterio como completado</label>
-          <p class="autosave" role="status">Autoguardado activo (sin botón Guardar).</p>
+          <label>Justificación profesional (opcional)<textarea name="justification" placeholder="Evidencia y razonamiento técnico (opcional)...">${esc(v.professional_justification || '')}</textarea></label>
+          <p class="autosave" role="status">Al seleccionar una calificación se guarda y completa automáticamente.</p>
         </form>
       ` : '<p class="muted">Criterio no disponible.</p>'}
     `;
@@ -479,24 +481,21 @@ async function renderDossier() {
     const comps = z?.integrated?.components || {};
     body = `
       <h2>Resultado automático · <span class="badge">Modelo v${val(r.weight_version?.version_number)}</span></h2>
-      <p class="muted">Base financiera fija: FY 25-26 · — indica pendiente (nunca se sustituye por cero).</p>
+      <p class="muted">Base financiera fija: FY 25-26 · Protección y Generación se calculan automáticamente sumando los escenarios seleccionados de cada iniciativa. — indica pendiente.</p>
       ${WEIGHT_COMPONENTS.map(([k, lbl]) => `<div class="line"><span>${lbl}</span><strong>${val(comps[k])}</strong></div>`).join('')}
       <div class="line"><strong>Puntuación integral</strong><strong>${val(z?.integrated?.total_points)} / 100</strong></div>
       <div class="line"><span>Gate Tech Disruption</span><span class="badge">${esc(z?.integrated?.tech_disruption_gate || 'pending')}</span></div>
-      ${x.admin ? `
-        <form data-kind="consolidate" class="box">
-          <h3>Consolidación económica DIENN (sin duplicidades)</h3>
-          <input type="hidden" name="import" value="${esc(period)}">
-          ${arr(e.applications).flatMap(a => arr(a.scenarios).filter(s => s.selected).map(s => `<label><input type="checkbox" name="included" value="${esc(s.id)}"> ${esc(a.application.application_title)} · ${val(s.estimated_value)} ${esc(s.currency)}</label>`)).join('') || '<p class="muted">Sin escenarios seleccionados.</p>'}
-          <label>Justificación de consolidación<textarea name="justification" required></textarea></label>
-          <button type="submit">Consolidar escenarios</button>
-        </form>
-      ` : ''}
     `;
   }
 
   return `
-    <button class="secondary" data-back>← Volver a Fichas</button>
+    <div class="line">
+      <button class="secondary" data-back>← Volver a Fichas</button>
+      <div class="tabs" style="margin:0">
+        ${c.director || c.admin ? `<button type="button" class="danger" data-archive-territory="${esc(id)}" data-archive-title="${esc(d.territory?.title || id)}">Archivar ficha</button>` : ''}
+        ${w.is_master ? `<button type="button" class="secondary" data-reset-territory="${esc(id)}" data-reset-title="${esc(d.territory?.title || id)}">Reiniciar respuestas</button>` : ''}
+      </div>
+    </div>
     <h1>${esc(d.territory?.title)}</h1>
     <div class="wizard">
       <aside>${STAGES.map((s, i) => `<button data-stage="${i}" class="${stage === i ? 'active' : 'secondary'}">0${i + 1} · ${s}</button>`).join('')}</aside>
@@ -663,7 +662,7 @@ async function renderModelConfig() {
   return `
     <small>GOBERNANZA DEL MODELO · EXCLUSIVO USUARIO MAESTRO</small>
     <h1>Configuración del modelo</h1>
-    <p class="notice">Versión activa oficial: <strong>v${active.version_number}</strong> (${esc(active.reason)}). Los borradores y simulaciones no alteran los resultados oficiales hasta su activación explícita.</p>
+    <p class="notice">Versión activa oficial: <strong>v${active.version_number}</strong>${active.reason ? ` (${esc(active.reason)})` : ''}. Los borradores y simulaciones no alteran los resultados oficiales hasta su activación explícita.</p>
     <form id="weights-form" class="box" data-draft-id="${esc(draft?.id || '')}" data-draft-rev="${draft?.revision || ''}">
       <table>
         <thead><tr><th>Componente</th><th>Peso vigente (v${active.version_number})</th><th>Peso propuesto (%)</th></tr></thead>
@@ -683,8 +682,8 @@ async function renderModelConfig() {
         </tfoot>
       </table>
       <div class="grid-2">
-        <label>Motivo del cambio<input name="reason" value="${esc(draft?.reason || '')}" required placeholder="Ej. Ajuste de prioridad estratégica Q2"></label>
-        <label>Referencia de decisión C-Level<input name="c_level_ref" value="${esc(draft?.c_level_ref || '')}" placeholder="Ej. Acta Comité Ejecutivo 18/12"></label>
+        <label>Nota / motivo (opcional)<input name="reason" value="${esc(draft?.reason || '')}" placeholder="Opcional"></label>
+        <label>Referencia C-Level (opcional)<input name="c_level_ref" value="${esc(draft?.c_level_ref || '')}" placeholder="Opcional"></label>
       </div>
       <div class="tabs">
         <button type="button" class="secondary" id="btn-reset-weights">Restablecer a vigente</button>
@@ -714,12 +713,12 @@ async function renderModelConfig() {
     <section class="panel">
       <h3>Historial de versiones</h3>
       <table>
-        <thead><tr><th>Versión</th><th>Estado</th><th>Motivo</th><th>Ref. C-Level</th><th>Fecha</th><th></th></tr></thead>
+        <thead><tr><th>Versión</th><th>Estado</th><th>Nota</th><th>Ref. C-Level</th><th>Fecha</th><th></th></tr></thead>
         <tbody>
           ${arr(modelCfg.versions).map(v => `<tr>
             <td><strong>v${v.version_number}</strong></td>
             <td><span class="badge">${esc(v.status)}</span></td>
-            <td>${esc(v.reason)}</td>
+            <td>${esc(v.reason || '—')}</td>
             <td>${esc(v.c_level_ref || '—')}</td>
             <td>${v.activated_at ? new Date(v.activated_at).toLocaleDateString() : '—'}</td>
             <td>${v.status === 'historical' ? `<button class="secondary" data-restore-ver="${esc(v.id)}">Restaurar</button>` : ''}</td>
@@ -741,21 +740,25 @@ function readWeightsForm() {
     sum += weights[k];
   }
   sum = Math.round(sum * 100) / 100;
-  return { weights, sum, reason: fd.get('reason'), c_level_ref: fd.get('c_level_ref'), id: f.dataset.draftId || null, revision: f.dataset.draftRev ? Number(f.dataset.draftRev) : null };
+  return { weights, sum, reason: fd.get('reason') || '', c_level_ref: fd.get('c_level_ref') || '', id: f.dataset.draftId || null, revision: f.dataset.draftRev ? Number(f.dataset.draftRev) : null };
 }
 
 function openUserModal(member = null) {
   const modal = $('modal');
   const isNew = !member;
   const cargos = ['Director de Técnica', 'Gerencia Técnica', 'Soporte de Técnica', 'DIENN'];
+  const defaultCargo = member?.team_role === 'director' ? 'Director de Técnica' : member?.team_role === 'manager' ? 'Gerencia Técnica' : member?.team_role === 'support' ? 'Soporte de Técnica' : 'Gerencia Técnica';
+  const isDirector = member?.team_role === 'director';
+  const allChecked = isDirector || (member && arr(w.territories).every(z => arr(c.assignments).some(a => a.member_id === member.member_id && a.territory_id === z.territory_id && a.assignment_role === 'owner')));
+
   modal.innerHTML = `
     <h2>${isNew ? 'Nuevo usuario' : 'Editar usuario'}</h2>
     <form id="user-modal-form" data-member="${esc(member?.member_id || '')}">
       <label>Nombre completo<input name="full_name" value="${esc(member?.full_name || '')}" required></label>
       <label>Correo corporativo<input name="email" type="email" value="${esc(member?.email || '')}" required></label>
       <label>Cargo
-        <select name="cargo" required>
-          ${cargos.map(cg => `<option value="${cg}">${cg}</option>`).join('')}
+        <select name="cargo" id="modal-cargo" required>
+          ${cargos.map(cg => `<option value="${cg}" ${cg === defaultCargo ? 'selected' : ''}>${cg}</option>`).join('')}
         </select>
       </label>
       <label>${isNew ? 'Clave temporal' : 'Nueva clave temporal (opcional para reset)'}
@@ -763,10 +766,86 @@ function openUserModal(member = null) {
       </label>
       <fieldset style="border:1px solid var(--border);padding:12px;margin:14px 0">
         <legend>Fichas asignadas</legend>
-        ${arr(w.territories).map(z => `<label style="margin:6px 0"><input type="checkbox" name="territory" value="${esc(z.territory_id)}" ${member && arr(c.assignments).some(a => a.member_id === member.member_id && a.territory_id === z.territory_id && a.assignment_role === 'owner') ? 'checked' : ''}> ${esc(z.title)}</label>`).join('')}
+        <label style="margin:4px 0 10px;padding-bottom:8px;border-bottom:1px solid var(--border);color:var(--cyan)">
+          <input type="checkbox" id="toggle-all-territories" ${allChecked ? 'checked' : ''}> Marcar / desmarcar todas las fichas
+        </label>
+        ${arr(w.territories).map(z => {
+          const checked = isDirector || (member && arr(c.assignments).some(a => a.member_id === member.member_id && a.territory_id === z.territory_id && a.assignment_role === 'owner'));
+          return `<label style="margin:6px 0"><input type="checkbox" name="territory" value="${esc(z.territory_id)}" ${checked ? 'checked' : ''}> ${esc(z.title)}</label>`;
+        }).join('')}
       </fieldset>
       <div class="tabs">
         <button type="submit">${isNew ? 'Crear usuario' : 'Guardar cambios'}</button>
+        <button type="button" class="secondary" id="close-modal">Cancelar</button>
+      </div>
+      <p id="modal-msg" class="muted"></p>
+    </form>
+  `;
+  modal.showModal();
+}
+
+function openResetModal(territoryId, territoryTitle) {
+  const modal = $('modal');
+  modal.innerHTML = `
+    <h2>Reiniciar respuestas de ficha</h2>
+    <p class="notice warn">Esto borrará todas las respuestas cargadas para <strong>${esc(territoryTitle)}</strong>: categorías marcadas, mitigaciones, amenazas exclusivas, aplicaciones económicas, escenarios, evaluación estratégica y ediciones de descripción (restaurando el original DIENN).</p>
+    <p class="muted">No borra la tecnología ni las bases financieras.</p>
+    <form id="reset-territory-form" data-territory="${esc(territoryId)}">
+      <label style="margin:14px 0">
+        <input type="checkbox" name="reset_trends"> También reiniciar los cruces de esta tecnología en la Matriz de tendencias
+      </label>
+      <div class="tabs">
+        <button type="submit" class="danger">Confirmar y borrar respuestas</button>
+        <button type="button" class="secondary" id="close-modal">Cancelar</button>
+      </div>
+      <p id="modal-msg" class="muted"></p>
+    </form>
+  `;
+  modal.showModal();
+}
+
+
+function openNewTerritoryModal() {
+  const modal = $('modal');
+  const families = [
+    'Ciencia de producto',
+    'Ciencia y transformación de ingredientes',
+    'Bioprocesos avanzados',
+    'Ciencia nutricional y biológica',
+    'Otra familia científica'
+  ];
+  modal.innerHTML = `
+    <h2>Nueva ficha tecnológica</h2>
+    <p class="muted">Crea un nuevo territorio tecnológico. Se inicializarán automáticamente su descripción, sus 4 criterios estratégicos y sus 8 cruces en la Matriz de tendencias.</p>
+    <form id="new-territory-form">
+      <label>Nombre de la tecnología<input name="title" required placeholder="Ej. Precision Packaging & Barrier Science"></label>
+      <label>Familia científica
+        <select name="scientific_family" required>
+          ${families.map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join('')}
+        </select>
+      </label>
+      <label>Subtítulo / enfoque breve<input name="subtitle" required placeholder="Ej. Materiales activos, barrera y extensión de vida útil"></label>
+      <label>Alcance y ambición<textarea name="ambition" required placeholder="Describe el propósito y la ambición tecnológica de este territorio..."></textarea></label>
+      <div class="tabs">
+        <button type="submit">Crear ficha</button>
+        <button type="button" class="secondary" id="close-modal">Cancelar</button>
+      </div>
+      <p id="modal-msg" class="muted"></p>
+    </form>
+  `;
+  modal.showModal();
+}
+
+
+function openArchiveModal(territoryId, territoryTitle) {
+  const modal = $('modal');
+  modal.innerHTML = `
+    <h2>Archivar ficha tecnológica</h2>
+    <p class="notice warn"><strong>${esc(territoryTitle)}</strong> dejará de mostrarse en Inicio, Fichas, Matriz de tendencias, Resultados y Asignaciones de usuarios. Sus datos y evaluaciones previas quedarán guardados en el historial de fichas archivadas.</p>
+    <form id="archive-territory-form" data-territory="${esc(territoryId)}">
+      <label>Motivo (opcional)<input name="reason" placeholder="Ej. Territorio descartado o fusionado"></label>
+      <div class="tabs">
+        <button type="submit" class="danger">Archivar ficha</button>
         <button type="button" class="secondary" id="close-modal">Cancelar</button>
       </div>
       <p id="modal-msg" class="muted"></p>
@@ -788,7 +867,14 @@ async function render() {
   else if (tab === 'Fichas') {
     h = id ? await renderDossier()
       : view === 'trends' ? renderTrendsMatrix()
-      : view === 'list' ? `<button class="secondary" data-view="home">← Fichas</button><h1>Fichas tecnológicas</h1>${arr(w.territories).map(x => `<div class="line"><button class="secondary" data-open="${esc(x.territory_id)}">${esc(x.title)}</button><span>${integralPct(x)}% integral · ${val(x.strategic?.completed_criteria)}/4 est.</span></div>`).join('')}`
+      : view === 'list' ? `<div class="line"><button class="secondary" data-view="home">← Fichas</button>${c.admin || c.director ? '<button type="button" id="btn-new-territory">+ Nueva ficha</button>' : ''}</div><h1>Fichas tecnológicas</h1>${arr(w.territories).map(x => `<div class="line">
+          <button class="secondary" data-open="${esc(x.territory_id)}">${esc(x.title)}</button>
+          <div class="tabs" style="margin:0;align-items:center">
+            <span class="muted">${integralPct(x)}% integral · ${val(x.strategic?.completed_criteria)}/4 est.</span>
+            ${c.director || c.admin ? `<button type="button" class="danger" style="padding:5px 10px;font-size:12px" data-archive-territory="${esc(x.territory_id)}" data-archive-title="${esc(x.title)}">Archivar</button>` : ''}
+            ${w.is_master ? `<button type="button" class="secondary" style="padding:5px 10px;font-size:12px" data-reset-territory="${esc(x.territory_id)}" data-reset-title="${esc(x.title)}">Reiniciar</button>` : ''}
+          </div>
+        </div>`).join('')}${(c.director || c.admin) && arr(w.archived_territories).length ? `<details class="panel"><summary>Fichas archivadas (${arr(w.archived_territories).length})</summary><p class="muted">Guardadas como versión anterior. No aparecen en la plataforma ni en asignaciones.</p>${arr(w.archived_territories).map(a => `<div class="line"><div><strong>${esc(a.title)}</strong><br><small>${a.archived_at ? new Date(a.archived_at).toLocaleDateString() : ''} ${a.archive_reason ? '· ' + esc(a.archive_reason) : ''}</small></div><button type="button" class="secondary" data-restore-territory="${esc(a.territory_id)}">Restaurar</button></div>`).join('')}</details>` : ''}`
       : `<h1>Fichas</h1><div class="grid-2"><button class="entry secondary" data-view="trends">01 · Matriz de tendencias<br><small>Cruce 8 × 10 y publicación DIENN</small></button><button class="entry secondary" data-view="list">02 · Fichas tecnológicas<br><small>10 territorios tecnológicos</small></button></div>`;
   } else if (tab === 'Validaciones con terceros') h = await renderThirdParty();
   else if (tab === 'Resultados') h = await renderResults();
@@ -806,85 +892,147 @@ async function safe(fn) {
   }
 }
 
-// Autosave handlers (No Guardar button in evaluations)
-function triggerAutosave(form) {
+// Helper to save a single category (including clearing to null/unassessed)
+function saveCategoryValue(form, categoryId, scoreVal) {
+  const status = form.querySelector('.autosave');
+  const note = form.querySelector('textarea[name="justification"]')?.value || '';
+  const clearBtn = form.querySelector(`button[data-clear-cat="${CSS.escape(categoryId)}"]`);
+  if (clearBtn) {
+    clearBtn.disabled = scoreVal === null;
+    clearBtn.textContent = scoreVal === null ? 'No eval.' : 'Limpiar';
+  }
+  status.textContent = 'Guardando…';
+  status.classList.remove('err');
+  enqueue(`cat_${form.dataset.territory}_${categoryId}`, async () => {
+    try {
+      await rpc('portal_save_technical_input', {
+        p_territory: form.dataset.territory,
+        p_kind: 'category',
+        p_data: { category_id: categoryId, score: scoreVal, justification: note }
+      });
+      status.textContent = scoreVal === null ? 'Categoría marcada como no evaluada.' : 'Guardado automáticamente en Supabase.';
+    } catch (e) {
+      status.textContent = 'Error al guardar: ' + e.message;
+      status.classList.add('err');
+    }
+  });
+}
+
+// Autosave handlers (No Guardar button & no mandatory justification)
+function triggerAutosave(form, target = null) {
   const kind = form.dataset.autosave;
   const status = form.querySelector('.autosave');
   const fd = new FormData(form);
   const p = Object.fromEntries(fd);
 
   if (kind === 'category_matrix') {
-    if (!p.justification?.trim()) { status.textContent = 'Pendiente: indica el fundamento para autoguardar.'; return; }
-    status.textContent = 'Guardando…'; status.classList.remove('err');
-    debounceSave(`cat_${form.dataset.territory}`, 500, async () => {
+    if (target?.classList?.contains('cat-radio')) {
+      saveCategoryValue(form, target.dataset.catId, Number(target.value));
+      return;
+    }
+    status.textContent = 'Guardando nota…';
+    status.classList.remove('err');
+    debounceSave(`cat_note_${form.dataset.territory}`, 600, async () => {
       try {
-        const x = await rpc('portal_context', { p_territory: form.dataset.territory });
         for (const [k, v] of Object.entries(p).filter(([key]) => key.startsWith('cat_'))) {
-          const old = arr(x.mapping).find(m => m.category_id === k.slice(4));
-          if (old?.impact_intensity !== Number(v)) {
-            await rpc('portal_save_technical_input', { p_territory: form.dataset.territory, p_kind: 'category', p_data: { category_id: k.slice(4), score: Number(v), justification: p.justification } });
-          }
+          await rpc('portal_save_technical_input', {
+            p_territory: form.dataset.territory,
+            p_kind: 'category',
+            p_data: { category_id: k.slice(4), score: Number(v), justification: p.justification || '' }
+          });
         }
-        status.textContent = 'Guardado automáticamente en Supabase.';
-      } catch (e) { status.textContent = 'Error al guardar: ' + e.message; status.classList.add('err'); }
+        status.textContent = 'Nota guardada automáticamente.';
+      } catch (e) { status.textContent = 'Error: ' + e.message; status.classList.add('err'); }
     });
   }
 
   if (kind === 'trend') {
     if (p.score === undefined) { status.textContent = 'Selecciona un nivel 0–3.'; return; }
     status.textContent = 'Guardando…'; status.classList.remove('err');
-    debounceSave(`trend_${form.dataset.trend}_${form.dataset.territory}`, 500, async () => {
+    debounceSave(`trend_${form.dataset.trend}_${form.dataset.territory}`, 400, async () => {
       try {
         const res = await rpc('trend_save', { p_trend: form.dataset.trend, p_territory: form.dataset.territory, p_revision: Number(form.dataset.revision), p_score: Number(p.score), p_note: p.note || '', p_publish: false });
         form.dataset.revision = res.revision;
-        status.textContent = 'Guardado automáticamente (borrador revisado).';
+        status.textContent = 'Guardado automáticamente.';
       } catch (e) { status.textContent = 'Error: ' + e.message; status.classList.add('err'); }
     });
   }
 
   if (kind === 'mitigation') {
-    if (p.score === undefined || !p.justification?.trim()) { status.textContent = 'Indica nivel (0–5) y fundamento para autoguardar.'; return; }
+    if (p.score === undefined) { status.textContent = 'Selecciona un nivel (0–5).'; return; }
     status.textContent = 'Guardando…'; status.classList.remove('err');
-    debounceSave(`mit_${form.dataset.risk}`, 500, async () => {
+    debounceSave(`mit_${form.dataset.risk}`, 400, async () => {
       try {
-        await rpc('portal_save_technical_input', { p_territory: form.dataset.territory, p_kind: 'mitigation', p_data: { risk_id: form.dataset.risk, score: Number(p.score), mechanism: p.mechanism, justification: p.justification } });
+        await rpc('portal_save_technical_input', { p_territory: form.dataset.territory, p_kind: 'mitigation', p_data: { risk_id: form.dataset.risk, score: Number(p.score), mechanism: p.mechanism || '', justification: p.justification || '' } });
         status.textContent = 'Guardado automáticamente.';
       } catch (e) { status.textContent = 'Error: ' + e.message; status.classList.add('err'); }
     });
   }
 
   if (kind === 'application') {
-    if (!p.title?.trim() || !p.justification?.trim()) { status.textContent = 'Título e hipótesis requeridos para autoguardar.'; return; }
+    if (!p.title?.trim()) { status.textContent = 'Indica un título para la aplicación.'; return; }
     status.textContent = 'Guardando…'; status.classList.remove('err');
-    debounceSave(`app_${form.dataset.app}`, 600, async () => {
+    debounceSave(`app_${form.dataset.app}`, 500, async () => {
       try {
-        await rpc('portal_save_technical_input', { p_territory: form.dataset.territory, p_kind: 'application', p_data: { id: form.dataset.app, category_id: p.category_id, title: p.title, mechanism_id: p.mechanism_id, justification: p.justification } });
+        await rpc('portal_save_technical_input', { p_territory: form.dataset.territory, p_kind: 'application', p_data: { id: form.dataset.app, category_id: p.category_id, title: p.title, mechanism_id: p.mechanism_id, justification: p.justification || '' } });
         status.textContent = 'Guardado automáticamente.';
       } catch (e) { status.textContent = 'Error: ' + e.message; status.classList.add('err'); }
     });
   }
 
   if (kind === 'strategic') {
+    const scoreVal = p.score ? Number(p.score) : null;
     status.textContent = 'Guardando…'; status.classList.remove('err');
-    debounceSave(`strat_${form.dataset.eval}`, 600, async () => {
+    debounceSave(`strat_${form.dataset.eval}`, 450, async () => {
       try {
         const res = await rpc('save_strategic_evaluation', {
           p_evaluation_id: form.dataset.eval,
           p_expected_revision: Number(form.dataset.revision),
-          p_score: p.score ? Number(p.score) : null,
+          p_score: scoreVal,
           p_justification: p.justification || '',
-          p_complete: fd.has('complete')
+          p_complete: scoreVal !== null
         });
         form.dataset.revision = res.evaluation.revision;
-        status.textContent = 'Guardado automáticamente.';
+        status.textContent = scoreVal !== null ? 'Guardado y completado automáticamente.' : 'Guardado automáticamente.';
       } catch (e) { status.textContent = 'Error: ' + e.message; status.classList.add('err'); }
     });
   }
 }
 
+// Allow clicking an already-checked category radio to uncheck it (back to unassessed)
+document.addEventListener('pointerdown', e => {
+  if (e.target.classList?.contains('cat-radio')) {
+    e.target.dataset.wasChecked = e.target.checked ? '1' : '0';
+  }
+});
+document.addEventListener('click', e => {
+  if (e.target.classList?.contains('cat-radio') && e.target.dataset.wasChecked === '1') {
+    e.target.checked = false;
+    e.target.dataset.wasChecked = '0';
+    const form = e.target.closest('form[data-autosave="category_matrix"]');
+    if (form) saveCategoryValue(form, e.target.dataset.catId, null);
+    return;
+  }
+});
+
 document.addEventListener('change', e => {
+  if (e.target.id === 'toggle-all-territories') {
+    const form = e.target.closest('form');
+    form?.querySelectorAll('input[name="territory"]').forEach(cb => { cb.checked = e.target.checked; });
+    return;
+  }
+  if (e.target.id === 'modal-cargo') {
+    const form = e.target.closest('form');
+    const selectAll = e.target.value === 'Director de Técnica' || e.target.value === 'DIENN';
+    if (selectAll && form) {
+      form.querySelectorAll('input[name="territory"]').forEach(cb => { cb.checked = true; });
+      const masterCb = $('toggle-all-territories');
+      if (masterCb) masterCb.checked = true;
+    }
+    return;
+  }
   const f = e.target.closest('form[data-autosave]');
-  if (f) triggerAutosave(f);
+  if (f) triggerAutosave(f, e.target);
   if (e.target.closest('#weights-form')) {
     const { sum } = readWeightsForm();
     const el = $('weights-total');
@@ -894,14 +1042,41 @@ document.addEventListener('change', e => {
 
 document.addEventListener('input', e => {
   const f = e.target.closest('form[data-autosave]');
-  if (f && (e.target.tagName === 'TEXTAREA' || e.target.type === 'text')) triggerAutosave(f);
+  if (f && (e.target.tagName === 'TEXTAREA' || e.target.type === 'text')) triggerAutosave(f, e.target);
 });
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button, g[data-open]');
   if (!b) return;
+  if (b.dataset.archiveTerritory) {
+    openArchiveModal(b.dataset.archiveTerritory, b.dataset.archiveTitle || b.dataset.archiveTerritory);
+    return;
+  }
+  if (b.dataset.restoreTerritory) {
+    if (!confirm('¿Restaurar esta ficha para que vuelva a estar activa en la plataforma?')) return;
+    safe(async () => {
+      await rpc('portal_restore_territory', { p_territory: b.dataset.restoreTerritory });
+      await refresh();
+      await render();
+      $('msg').textContent = 'Ficha restaurada.';
+    });
+    return;
+  }
+  if (b.dataset.resetTerritory) {
+    openResetModal(b.dataset.resetTerritory, b.dataset.resetTitle || b.dataset.resetTerritory);
+    return;
+  }
+  if (b.dataset.clearCat) {
+    const form = b.closest('form[data-autosave="category_matrix"]');
+    if (form) {
+      form.querySelectorAll(`input[name="cat_${CSS.escape(b.dataset.clearCat)}"]`).forEach(r => { r.checked = false; });
+      saveCategoryValue(form, b.dataset.clearCat, null);
+    }
+    return;
+  }
   if (b.id === 'close-modal') { $('modal').close(); return; }
   if (b.id === 'btn-new-user') { openUserModal(null); return; }
+  if (b.id === 'btn-new-territory') { openNewTerritoryModal(); return; }
   if (b.dataset.editUser) { openUserModal(arr(c.members).find(m => m.member_id === b.dataset.editUser)); return; }
   if (b.dataset.tab) { tab = b.dataset.tab; id = null; view = 'home'; simResult = null; safe(render); return; }
   if (b.dataset.view) { view = b.dataset.view; id = null; safe(render); return; }
@@ -920,9 +1095,7 @@ document.addEventListener('click', e => {
   if (b.dataset.review) { activeReviewId = b.dataset.review; safe(render); return; }
 
   if (b.dataset.selectScenario) {
-    const reason = prompt('Motivo para seleccionar este escenario:');
-    if (!reason) return;
-    safe(async () => { await rpc('portal_select_scenario', { p_territory: id, p_scenario: b.dataset.selectScenario, p_reason: reason }); await refresh(); await render(); });
+    safe(async () => { await rpc('portal_select_scenario', { p_territory: id, p_scenario: b.dataset.selectScenario, p_reason: 'Selección de escenario' }); await refresh(); await render(); });
   }
   if (b.id === 'btn-publish-trends') {
     if (!confirm('¿Publicar todas las tendencias revisadas para habilitar el cálculo oficial?')) return;
@@ -968,14 +1141,92 @@ document.addEventListener('click', e => {
     });
   }
   if (b.dataset.restoreVer) {
-    const reason = prompt('Motivo de la restauración (requerido para auditoría):');
-    if (!reason) return;
-    safe(async () => { await rpc('model_weights_restore', { p_source_id: b.dataset.restoreVer, p_reason: reason }); simResult = null; await refresh(); await render(); $('msg').textContent = 'Versión restaurada.'; });
+    if (!confirm('¿Restaurar esta versión de ponderaciones como versión oficial?')) return;
+    safe(async () => { await rpc('model_weights_restore', { p_source_id: b.dataset.restoreVer, p_reason: '' }); simResult = null; await refresh(); await render(); $('msg').textContent = 'Versión restaurada.'; });
   }
 });
 
 document.addEventListener('submit', e => {
   const f = e.target;
+  if (f.id === 'new-territory-form') {
+    e.preventDefault();
+    const fd = new FormData(f);
+    const btn = f.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    safe(async () => {
+      try {
+        const res = await rpc('portal_create_territory', {
+          p_title: fd.get('title'),
+          p_scientific_family: fd.get('scientific_family'),
+          p_subtitle: fd.get('subtitle'),
+          p_ambition: fd.get('ambition')
+        });
+        $('modal').close();
+        await refresh();
+        tab = 'Fichas';
+        id = res.territory_id;
+        stage = 0;
+        await render();
+        $('msg').textContent = 'Ficha creada: ' + (res.title || res.territory_id);
+      } catch (err) {
+        const mm = $('modal-msg');
+        if (mm) mm.textContent = err.message;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+    return;
+  }
+
+  if (f.id === 'archive-territory-form') {
+    e.preventDefault();
+    const fd = new FormData(f);
+    const tid = f.dataset.territory;
+    const btn = f.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    safe(async () => {
+      try {
+        await rpc('portal_archive_territory', { p_territory: tid, p_reason: fd.get('reason') || '' });
+        $('modal').close();
+        id = null;
+        view = 'list';
+        await refresh();
+        await render();
+        $('msg').textContent = 'Ficha archivada. Ya no aparece en la plataforma ni en asignaciones.';
+      } catch (err) {
+        const mm = $('modal-msg');
+        if (mm) mm.textContent = err.message;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+    return;
+  }
+
+  if (f.id === 'reset-territory-form') {
+    e.preventDefault();
+    const fd = new FormData(f);
+    const tid = f.dataset.territory;
+    const resetTrends = fd.has('reset_trends');
+    const btn = f.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    safe(async () => {
+      try {
+        await rpc('portal_reset_territory_responses', { p_territory: tid, p_reset_trends: resetTrends });
+        $('modal').close();
+        await refresh();
+        await render();
+        $('msg').textContent = 'Respuestas de la ficha reiniciadas correctamente.';
+      } catch (err) {
+        const mm = $('modal-msg');
+        if (mm) mm.textContent = err.message;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+    return;
+  }
+
   if (f.id === 'user-modal-form') {
     e.preventDefault();
     const fd = new FormData(f);
@@ -1009,7 +1260,7 @@ document.addEventListener('submit', e => {
     try {
       const fd = new FormData(f), p = Object.fromEntries(fd), k = f.dataset.kind;
       if (k === 'dossier_save') {
-        await rpc('portal_save_dossier_field', { p_territory: id, p_field: p.field_id, p_previous: p.previous, p_content: p.content, p_reason: p.reason });
+        await rpc('portal_save_dossier_field', { p_territory: id, p_field: p.field_id, p_previous: p.previous, p_content: p.content, p_reason: p.reason || '' });
         openDossierField = null;
       } else if (k === 'risk') {
         await rpc('portal_save_risk', { p_territory: id, p_data: { ...p, probability: Number(p.probability), severity: Number(p.severity) } });
@@ -1019,8 +1270,6 @@ document.addEventListener('submit', e => {
         const assumptions = {};
         for (const key of Object.keys(p)) if (key.startsWith('assumption_')) { assumptions[key.slice(11)] = Number(p[key]); delete p[key]; }
         await rpc('portal_save_technical_input', { p_territory: id, p_kind: 'scenario', p_data: { ...p, assumptions } });
-      } else if (k === 'consolidate') {
-        await rpc('portal_consolidate_economics', { p_territory: id, p_import: p.import, p_included: fd.getAll('included'), p_reason: p.justification });
       } else if (k === 'third_review') {
         await rpc('portal_save_third_party_review', {
           p_risk: p.risk, p_expected: p.expected || null, p_status: p.review_status, p_notes: p.notes,
