@@ -1228,23 +1228,29 @@ document.addEventListener('submit', e => {
   if (f.id === 'user-modal-form') {
     e.preventDefault();
     const fd = new FormData(f);
-    const memberId = f.dataset.member;
+    const memberId = f.dataset.member || null;
     const selected = fd.getAll('territory');
+    const btn = f.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
     safe(async () => {
-      if (memberId) {
-        for (const z of arr(w.territories)) {
-          const old = arr(c.assignments).find(a => a.territory_id === z.territory_id && a.assignment_role === 'owner')?.member_id || null;
-          const next = selected.includes(z.territory_id) ? memberId : old === memberId ? null : old;
-          if (next !== old) await rpc('reassign_territory_owner', { p_territory_id: z.territory_id, p_new_member_id: next, p_expected_owner_id: old, p_reason: 'Edición desde modal Usuarios' });
-        }
-        $('modal').close(); await refresh(); await render(); $('msg').textContent = 'Asignaciones actualizadas.';
-      } else {
-        try {
-          await callEdge('team-admin', { action: 'create_user', full_name: fd.get('full_name'), email: fd.get('email'), cargo: fd.get('cargo'), temp_password: fd.get('temp_password'), territories: selected });
-          $('modal').close(); await refresh(); await render(); $('msg').textContent = 'Usuario creado.';
-        } catch (err) {
-          $('modal-msg').textContent = `Alta en servidor pendiente de configurar en Edge Function team-admin (${err.message}).`;
-        }
+      try {
+        await callEdge('team-admin', {
+          action: memberId ? 'update_user' : 'create_user',
+          member_id: memberId,
+          full_name: fd.get('full_name'),
+          email: fd.get('email'),
+          cargo: fd.get('cargo'),
+          temp_password: fd.get('temp_password') || null,
+          territories: selected
+        });
+        $('modal').close();
+        await refresh();
+        await render();
+        $('msg').textContent = memberId ? 'Usuario y acceso actualizados.' : 'Usuario creado con acceso activo.';
+      } catch (err) {
+        $('modal-msg').textContent = err.message;
+      } finally {
+        if (btn) btn.disabled = false;
       }
     });
     return;
